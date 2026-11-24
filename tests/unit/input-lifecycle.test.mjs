@@ -25,7 +25,7 @@ globalThis.requestAnimationFrame = () => 1;
 globalThis.fetch = async () => ({});
 const { attachInput } = await import('../../web/input.js');
 
-function setup() {
+function setup(options = {}) {
   const canvas = {
     dataset: { stream: '0' },
     setPointerCapture() {},
@@ -41,6 +41,7 @@ function setup() {
   const input = attachInput({
     screens, keySink, control() {}, nextClipboard: async () => ({}), onPaste: (c) => sent.push(['paste', c.text]),
     onLocalShortcut() {}, onZoom() {}, send: (kind, f) => sent.push([kind, f.button ?? f.keycode]),
+    ...options,
   });
   input.setVideoSize(0, 100, 100);
   const pointer = (target, type, fields = {}) => target.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { clientX: 10, clientY: 10, pointerId: 1, button: 0, pointerType: 'mouse', ...fields }));
@@ -206,4 +207,32 @@ test('a shifted key with no Shift down (an on-screen keyboard) brings its own Sh
   key('keydown', 'Digit1', { shiftKey: true });
   win.dispatchEvent(new Event('blur'));
   assert.deepEqual(keys(), [['down', K.ShiftLeft], ['down', K.Digit1], ['up', K.Digit1], ['up', K.ShiftLeft]]);
+});
+
+test('viewer typing is gated to a capable Windows host and a Mac viewer', () => {
+  for (const [os, macViewer, capability, text] of [
+    ['windows', true, true, true], ['macos', true, true, false],
+    ['linux', true, true, false], ['windows', false, true, false], ['windows', true, false, false],
+  ]) {
+    const events = [];
+    const { input, key } = setup({ macViewer, send: (kind, fields) => events.push(kind === Input.TEXT
+      ? new TextDecoder().decode(fields.bytes.slice(2, 2 + (fields.bytes[1] & 127))) : [kind, fields.keycode]) });
+    input.setHostOs(os);
+    input.setViewerTyping(capability);
+    key('keydown', 'KeyY', { key: 'z' });
+    key('keyup', 'KeyY', { key: 'z' });
+    assert.deepEqual(events, text ? ['z'] : [[Input.KEY_DOWN, 16], [Input.KEY_UP, 16]]);
+  }
+});
+
+test('a shifted character typed as text brings no Shift with it', () => {
+  const events = [];
+  const { input, key } = setup({ macViewer: true, send: (kind, fields) => events.push(kind === Input.TEXT
+    ? new TextDecoder().decode(fields.bytes.slice(2, 2 + (fields.bytes[1] & 127))) : [kind, fields.keycode]) });
+  input.setHostOs('windows');
+  input.setViewerTyping(true);
+  // An on-screen keyboard: shifted, with no Shift key event.
+  key('keydown', 'Slash', { key: '?', shiftKey: true });
+  key('keyup', 'Slash', { key: '?', shiftKey: true });
+  assert.deepEqual(events, ['?']);
 });
