@@ -28,6 +28,7 @@ const LATE_PASTE_MS = 3000;
 
 const MODIFIER_CODES = ['MetaLeft', 'MetaRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'ControlLeft', 'ControlRight'];
 const MODIFIER_KEYCODES = new Set(MODIFIER_CODES.map((c) => MAC_KEYCODES[c]));
+const SHIFT_KEYCODES = [MAC_KEYCODES.ShiftLeft, MAC_KEYCODES.ShiftRight];
 
 /**
  * @param canvas      the video canvas
@@ -601,6 +602,9 @@ export function attachInput({
   // ---- Keyboard ----
 
   const heldKeys = new Set();
+  // Keys that arrived shifted with no Shift down (an on-screen keyboard: Shift is a state
+  // there, never a key event), so this page pressed Shift for them.
+  const synthShift = new Set();
   let pasteHandled = true;
   let pasteTimer;
   let pasteSentAt = -Infinity; // when ⌘V last went as a keystroke, no paste event having come
@@ -617,8 +621,12 @@ export function attachInput({
       if (filter(keycode)) {
         send(Input.KEY_UP, { keycode });
         heldKeys.delete(keycode);
+        releaseSynthShift(keycode);
       }
     }
+  }
+  function releaseSynthShift(keycode) {
+    if (synthShift.delete(keycode) && !synthShift.size) send(Input.KEY_UP, { keycode: KVK_SHIFT });
   }
   function releaseAllKeys() {
     releaseKeys();
@@ -711,6 +719,10 @@ export function attachInput({
       heldKeys.add(CMD);
       send(Input.KEY_DOWN, { keycode: CMD });
     }
+    if (e.shiftKey && !MODIFIER_KEYCODES.has(keycode) && !SHIFT_KEYCODES.some((k) => heldKeys.has(k))) {
+      if (!synthShift.size) send(Input.KEY_DOWN, { keycode: KVK_SHIFT });
+      synthShift.add(keycode);
+    }
     heldKeys.add(keycode);
     send(Input.KEY_DOWN, { keycode });
   });
@@ -730,6 +742,7 @@ export function attachInput({
     }
     if (!heldKeys.delete(keycode)) return;
     send(Input.KEY_UP, { keycode });
+    releaseSynthShift(keycode);
     // macOS browsers swallow keyup for keys pressed while Cmd was held.
     if (code === 'MetaLeft' || code === 'MetaRight') releaseKeys((k) => !MODIFIER_KEYCODES.has(k));
   });
