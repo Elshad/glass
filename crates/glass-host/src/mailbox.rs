@@ -57,7 +57,6 @@ impl<M> Mailbox<M> {
     }
 
     /// Lets go of the waiting frame and the spare buffer (capture has paused).
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn clear(&self) {
         let mut state = self.state.lock().unwrap();
         (state.frame, state.spare) = (None, None);
