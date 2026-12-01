@@ -5,6 +5,7 @@ What changed in each release of Glass. `glass update` (or the Glass app) install
 ## Unreleased
 
 - **Netflix and Prime Video play on a Mac running Glass.** The Mac's screen was captured all the time, viewed or not, and DRM video goes black while anything captures the screen. Now it's captured only while someone is viewing or recording, and for 10 seconds after (so a reload reconnects at once); a new viewer's first picture takes about half a second longer. The screen-recording indicator in the menu bar goes out with it, and `glass status` says when capture is stopped for want of a viewer.
+- **Linux stops sharing when nobody is watching.** The screens were captured from when Glass started, viewed or not: the desktop showed a share in progress all day, every frame of every monitor was copied, and each monitor's frames and encoder stayed in memory (around 100 MB for a 4K screen). Capture now pauses 10 seconds after the last viewer or recording, and the host lets go of that memory; the share you approved stays, so a viewer connecting doesn't bring the share dialog back. Agents' screenshots resume it for as long as they look.
 - **Capitals and `?` from an iPad's on-screen keyboard.** It says a key was shifted without ever pressing Shift, so `?` arrived as `/`, `!` as `1` and `A` as `a`. The viewer now presses Shift for such a key and lets it go with it.
 
 ## 0.16.0
