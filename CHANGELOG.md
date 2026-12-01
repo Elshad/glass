@@ -5,6 +5,7 @@ What changed in each release of Glass. `glass update` (or the Glass app) install
 ## Unreleased
 
 - **Netflix and Prime Video play on a Mac running Glass.** The Mac's screen was captured all the time, viewed or not, and DRM video goes black while anything captures the screen. Now it's captured only while someone is viewing or recording, and for 10 seconds after (so a reload reconnects at once); a new viewer's first picture takes about half a second longer.
+- **Capitals and `?` from an iPad's on-screen keyboard.** It says a key was shifted without ever pressing Shift, so `?` arrived as `/`, `!` as `1` and `A` as `a`. The viewer now presses Shift for such a key and lets it go with it.
 
 ## 0.16.0
 

@@ -186,3 +186,24 @@ test('⌘V: a paste event after the keystroke went doesn\'t paste a second time'
   assert.deepEqual(sent.filter(([k]) => k === 'paste'), [['paste', 'next']]);
   await pause(170);
 });
+
+test('a shifted key with no Shift down (an on-screen keyboard) brings its own Shift', () => {
+  const { key, sent } = setup();
+  const keys = () => sent.filter(([k]) => k === Input.KEY_DOWN || k === Input.KEY_UP).map(([k, v]) => [k === Input.KEY_DOWN ? 'down' : 'up', v]);
+  key('keydown', 'Slash', { shiftKey: true });
+  key('keydown', 'Slash', { shiftKey: true }); // repeating
+  key('keyup', 'Slash', { shiftKey: true });
+  assert.deepEqual(keys(), [['down', K.ShiftLeft], ['down', K.Slash], ['down', K.Slash], ['up', K.Slash], ['up', K.ShiftLeft]]);
+  // A real Shift is the user's: nothing is added, and it stays down until they let go.
+  sent.length = 0;
+  key('keydown', 'ShiftRight', { shiftKey: true });
+  key('keydown', 'KeyA', { shiftKey: true });
+  key('keyup', 'KeyA', { shiftKey: true });
+  assert.deepEqual(keys(), [['down', K.ShiftRight], ['down', K.KeyA], ['up', K.KeyA]]);
+  key('keyup', 'ShiftRight');
+  // Left held when the window goes: the Shift comes up with the key.
+  sent.length = 0;
+  key('keydown', 'Digit1', { shiftKey: true });
+  win.dispatchEvent(new Event('blur'));
+  assert.deepEqual(keys(), [['down', K.ShiftLeft], ['down', K.Digit1], ['up', K.Digit1], ['up', K.ShiftLeft]]);
+});
