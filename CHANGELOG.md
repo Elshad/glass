@@ -2,6 +2,12 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## 0.16.2
+
+December 2, 2026
+
+- **Typing from a Mac into Windows with another keyboard layout.** The viewer sent which keys were pressed, so a Windows computer with a different layout (Croatian, German) typed what those keys mean there: `@` came out as `"`, and Y and Z swapped. A Mac viewer now sends the characters it typed, in apps and at the lock screen; Space, shortcuts and Option chords still go as keys. Thanks to @ddedic.
+
 ## 0.16.1
 
 December 1, 2026
