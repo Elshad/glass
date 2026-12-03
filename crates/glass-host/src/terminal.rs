@@ -75,6 +75,11 @@ const CHUNK: usize = 16 << 10;
 /// How often a shell whose terminal has closed is looked at, until it exits.
 const EXIT_CHECK: std::time::Duration = std::time::Duration::from_millis(20);
 
+/// The shell commands run in: the user's login shell, or PowerShell on Windows.
+pub(crate) fn shell_path() -> String {
+    login_shell()
+}
+
 /// A shell in a pseudo-terminal.
 struct Shell {
     master: File,

@@ -7,6 +7,7 @@ use std::ptr::NonNull;
 use std::time::Instant;
 
 use objc2_app_kit::NSWorkspace;
+use objc2_foundation::NSString;
 use objc2_core_foundation::{CFArray, CFBoolean, CFNumber, CFRetained, CFString};
 
 use crate::elements::{Budget, Found, Node, Now, Outcome, Walk};
@@ -17,6 +18,7 @@ const AX_INVALID_ELEMENT: AXError = -25202;
 const AX_CANNOT_COMPLETE: AXError = -25204;
 const AX_ACTION_UNSUPPORTED: AXError = -25206;
 const AX_API_DISABLED: AXError = -25211;
+const AX_NO_VALUE: AXError = -25212;
 
 /// AXValue types.
 const AX_POINT: u32 = 1;
@@ -32,6 +34,7 @@ struct Point {
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
     fn AXUIElementCreateApplication(pid: i32) -> *const c_void;
+    fn AXUIElementCreateSystemWide() -> *const c_void;
     fn AXUIElementCopyAttributeValue(element: *const c_void, attribute: *const c_void, value: *mut *const c_void) -> AXError;
     fn AXUIElementCopyMultipleAttributeValues(element: *const c_void, attributes: *const c_void, options: u32, values: *mut *const c_void) -> AXError;
     fn AXUIElementCopyActionNames(element: *const c_void, names: *mut *const c_void) -> AXError;
@@ -197,6 +200,12 @@ impl Element {
         Cf::owned(out).map(|a| a.items().iter().filter_map(Cf::string).collect()).unwrap_or_default()
     }
 
+    fn pid(&self) -> Option<i32> {
+        let mut pid = 0;
+        // SAFETY: valid element.
+        (unsafe { AXUIElementGetPid(self.0.ptr(), &mut pid) } == AX_OK).then_some(pid)
+    }
+
     fn settable(&self, attribute: &str) -> bool {
         let mut yes = 0u8;
         let n = name(attribute);
@@ -266,6 +275,192 @@ const INTERACTIVE: &[&str] = &[
 
 /// Roles whose value is text someone can replace.
 const EDITABLE: &[&str] = &["AXTextField", "AXTextArea", "AXComboBox"];
+
+/// The app with the keyboard: the system-wide answer, or (it's sometimes missing, seen
+/// with Chrome in front) the front app.
+fn key_app() -> Option<Element> {
+    // SAFETY: a new reference, ours. (No messaging timeout on it: set on the system-wide
+    // element, that would change every Accessibility call this process makes.)
+    let system = Element(Cf::owned(unsafe { AXUIElementCreateSystemWide() })?);
+    match system.attr("AXFocusedApplication") {
+        Ok(cf) => Some(Element::from(cf)),
+        Err(_) => {
+            let pid = NSWorkspace::sharedWorkspace().frontmostApplication()?.processIdentifier();
+            // SAFETY: a new reference to the app's element, ours.
+            Cf::owned(unsafe { AXUIElementCreateApplication(pid) }).map(Element::from)
+        }
+    }
+}
+
+/// What has the keyboard: its role, and whether it's in an editable part of a web page.
+fn focused_in(app: &Element) -> Result<(Element, String, bool), AXError> {
+    let focused = Element::from(app.attr("AXFocusedUIElement")?);
+    let role = focused.attr("AXRole")?.string().ok_or(AX_NO_VALUE)?;
+    let in_editable = focused.attr("AXEditableAncestor").is_ok();
+    Ok((focused, role, in_editable))
+}
+
+/// Whether what has the keyboard takes typing (a text field or area, an editable combo
+/// box, an editable part of a web page); `None` when Accessibility can't say.
+pub fn focus_takes_text() -> Option<bool> {
+    let app = key_app()?;
+    let mut found = focused_in(&app);
+    // A Chromium browser just asked to build its page's tree: it takes a few seconds.
+    if wake_chromium(&app) {
+        let until = Instant::now() + std::time::Duration::from_millis(4000);
+        while matches!(found, Err(AX_NO_VALUE)) && Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            found = focused_in(&app);
+        }
+    }
+    match found {
+        Ok((_, role, in_editable)) => Some(EDITABLE.contains(&role.as_str()) || in_editable),
+        Err(AX_NO_VALUE) => Some(false),
+        Err(_) => None,
+    }
+}
+
+/// The app, window and element that have the keyboard, for an agent to know where its
+/// input went without a screenshot. Never waits on a browser building its page's tree.
+pub fn focus() -> Option<crate::elements::Focus> {
+    let app = key_app()?;
+    wake_chromium(&app);
+    let pid = app.pid()?;
+    let running = objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(pid);
+    let text = |el: &Element, a: &str| el.attr(a).ok().and_then(|v| v.string()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let window = app.attr("AXFocusedWindow").ok().map(Element::from).and_then(|w| text(&w, "AXTitle"));
+    let mut f = crate::elements::Focus {
+        pid,
+        bundle: running.as_ref().and_then(|a| a.bundleIdentifier()).map(|b| b.to_string()).unwrap_or_default(),
+        app: running.as_ref().and_then(|a| a.localizedName()).map(|n| n.to_string()).unwrap_or_default(),
+        window,
+        role: None,
+        name: None,
+        value: None,
+        editable: false,
+    };
+    if let Ok((el, role, in_editable)) = focused_in(&app) {
+        let subrole = text(&el, "AXSubrole");
+        let secret = subrole.as_deref() == Some("AXSecureTextField");
+        f.editable = EDITABLE.contains(&role.as_str()) || in_editable;
+        f.name = text(&el, "AXTitle").or_else(|| text(&el, "AXDescription")).or_else(|| text(&el, "AXPlaceholderValue"));
+        if f.editable && !secret {
+            f.value = text(&el, "AXValue");
+        }
+        f.role = Some(short_role(&role, subrole.as_deref()));
+    }
+    Some(f)
+}
+
+/// Chromium browsers whose pages this turned Accessibility on for (to turn it off again).
+static WOKEN: std::sync::Mutex<Vec<i32>> = std::sync::Mutex::new(Vec::new());
+
+/// Chromium and Electron apps expose a page's contents (and what has the focus in it) only
+/// when asked. Electron still honours AXManualAccessibility; Chrome (155 on) only
+/// AXEnhancedUserInterface, VoiceOver's switch, which also turns off its window
+/// animations, so it's set only for browsers and taken back once unused (`watch_awake`). True when
+/// this just asked (the page's tree comes a couple of seconds later).
+fn wake_chromium(app: &Element) -> bool {
+    let yes = (CFBoolean::new(true) as *const CFBoolean).cast();
+    if app.set("AXManualAccessibility", yes) == AX_OK {
+        return false;
+    }
+    let Some(pid) = app.pid() else { return false };
+    let bundle = crate::platform::front::bundle_of(pid).unwrap_or_default();
+    if !CHROMIUM.iter().any(|b| bundle.starts_with(b)) {
+        return false;
+    }
+    wanted();
+    let on = app.attr("AXEnhancedUserInterface").ok().and_then(|v| v.boolean().or_else(|| v.number().map(|n| n != 0.0)));
+    let woke = on != Some(true);
+    if woke {
+        // (Chrome answers this write with "not implemented" even when it takes.)
+        app.set("AXEnhancedUserInterface", yes);
+    } else if voiceover() {
+        // VoiceOver's own: not ours to turn off.
+        return false;
+    }
+    // Already on and not VoiceOver's: an earlier run of Glass left it on; it's ours now.
+    let mut woken = WOKEN.lock().unwrap();
+    if !woken.contains(&pid) {
+        woken.push(pid);
+    }
+    drop(woken);
+    watch_awake();
+    woke
+}
+
+/// Viewers watching the focus (crate::text_focus): while any are, browsers stay awake.
+static HOLDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// When a browser was last needed awake (ms since the epoch).
+static WANTED_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Unused this long (and not held), woken browsers are put back.
+const AWAKE_FOR: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// A viewer starts (`true`) or stops watching the focus.
+pub fn hold_chromium(on: bool) {
+    use std::sync::atomic::Ordering;
+    if on {
+        HOLDS.fetch_add(1, Ordering::Relaxed);
+    } else {
+        HOLDS.fetch_sub(1, Ordering::Relaxed);
+        wanted();
+    }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+fn wanted() {
+    WANTED_AT.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Puts woken browsers back once nothing has needed them for a while (one watcher thread
+/// while any are awake).
+fn watch_awake() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static WATCHING: AtomicBool = AtomicBool::new(false);
+    if WATCHING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    std::thread::spawn(|| loop {
+        std::thread::sleep(std::time::Duration::from_secs(15));
+        let idle = now_ms().saturating_sub(WANTED_AT.load(Ordering::Relaxed));
+        if HOLDS.load(Ordering::Relaxed) == 0 && idle >= AWAKE_FOR.as_millis() as u64 {
+            WATCHING.store(false, Ordering::Release);
+            sleep_chromium();
+            return;
+        }
+    });
+}
+
+/// Turns VoiceOver's switch back off in the browsers `wake_chromium` turned it on in.
+fn sleep_chromium() {
+    let no = (CFBoolean::new(false) as *const CFBoolean).cast();
+    for pid in std::mem::take(&mut *WOKEN.lock().unwrap()) {
+        // SAFETY: a new reference to the app's element, ours.
+        if let Some(app) = Cf::owned(unsafe { AXUIElementCreateApplication(pid) }).map(Element::from) {
+            app.set("AXEnhancedUserInterface", no);
+        }
+    }
+}
+
+fn voiceover() -> bool {
+    !objc2_app_kit::NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str("com.apple.VoiceOver")).is_empty()
+}
+
+/// Bundle id prefixes of Chromium browsers.
+const CHROMIUM: &[&str] = &[
+    "com.google.Chrome",
+    "org.chromium.Chromium",
+    "com.microsoft.edgemac",
+    "com.brave.Browser",
+    "company.thebrowser.",
+    "com.vivaldi.Vivaldi",
+    "com.operasoftware.Opera",
+    "ai.perplexity.comet",
+];
 
 /// Roles that only act if they say so (web pages put a press on clickable groups).
 const MAYBE_ACTIVE: &[&str] = &["AXGroup", "AXStaticText", "AXImage", "AXCell", "AXRow", "AXOutlineRow", "AXHeading"];
@@ -355,6 +550,7 @@ impl Walker {
             editable,
             cut: false,
             handle: None,
+            frame: frame,
             children: Vec::new(),
         };
         if press || editable {
@@ -463,8 +659,11 @@ pub fn find_app(query: Option<&str>) -> Result<Found, String> {
 pub fn walk(app: &Found, all_windows: bool, budget: Budget) -> Result<Walk, String> {
     // SAFETY: a new reference to the app's element, ours to release.
     let root = Element::from(Cf::owned(unsafe { AXUIElementCreateApplication(app.pid) }).ok_or("can't read that app")?);
-    // Chromium and Electron apps build their tree only when asked for it.
-    root.set("AXManualAccessibility", (CFBoolean::new(true) as *const CFBoolean).cast());
+    // Chromium and Electron apps build their tree only when asked for it; a browser just
+    // asked takes a couple of seconds to.
+    if wake_chromium(&root) {
+        std::thread::sleep(std::time::Duration::from_millis(2500));
+    }
     let name = if app.name.is_empty() { "That app" } else { &app.name };
     // Busy, or just launched: it can take a while to answer.
     let busy = || format!("{name} isn't answering Accessibility right now (busy, or just starting). Try again in a moment, or use screenshot.");

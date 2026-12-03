@@ -205,6 +205,13 @@ impl GlassApp {
                 }),
                 cx,
             ),
+            self.toggle(
+                "agent-shell",
+                "Terminal commands",
+                "Your own agents (glass mcp) may run shell commands here, not just use the screen. Commands aren't seen on screen; viewers are told what ran.",
+                s.agent_shell,
+                cx,
+            ),
         ];
 
         let rec_dir = settings::recordings_dir(s);

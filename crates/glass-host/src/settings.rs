@@ -34,6 +34,9 @@ pub struct Settings {
     /// Stay awake with the lid closed while on power, so a closed MacBook can still be
     /// unlocked and used from a viewer (see `lid`).
     pub lid_awake: bool,
+    /// Let an agent on the owner's own tools (`glass mcp`) run shell commands here
+    /// (`run_command`), not just use the screen.
+    pub agent_shell: bool,
     /// Local ports on this computer (or reachable from it) a signed-in owner device may
     /// open through Glass, e.g. [3000, 8888]. Empty: port forwarding off.
     pub forward_ports: Vec<u16>,
@@ -216,6 +219,7 @@ pub const KEYS: &[(&str, &str)] = &[
             "on/off: stay awake with the lid closed while on power (laptops; on a Mac, asks for your password once)"
         },
     ),
+    ("agent-shell", "on/off: your own agents (glass mcp) may run shell commands here, not just use the screen"),
     ("agents", "on/off: AI agents on other devices may ask to use this computer (glass agents)"),
     ("forward-ports", "comma-separated ports owner devices may open, e.g. 3000,8888"),
     (
@@ -303,6 +307,7 @@ impl Settings {
             "privacy" => show_bool(self.privacy),
             "hevc" => show_bool(self.hevc),
             "lid-awake" => show_bool(self.lid_awake),
+            "agent-shell" => show_bool(self.agent_shell),
             // Kept with the agents' grants, not here.
             "agents" => show_bool(crate::grants::load().enabled),
             "forward-ports" => self
@@ -373,6 +378,13 @@ impl Settings {
                     crate::lid::release()?;
                 }
                 self.lid_awake = on;
+            }
+            "agent-shell" => {
+                let on = on_off(value)?;
+                if on {
+                    crate::policy::load().require("terminal")?;
+                }
+                self.agent_shell = on;
             }
             "agents" => crate::grants::set_enabled(on_off(value)?)?,
             "forward-ports" => {

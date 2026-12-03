@@ -131,6 +131,11 @@ export function attachInput({
   }
 
   function focusKeys() {
+    // Focused with the keyboard held off (keybar.js): refocus with it on.
+    if (keySink.inputMode === 'none') {
+      keySink.inputMode = '';
+      keySink.blur();
+    }
     keySink.focus({ preventScroll: true });
   }
 

@@ -573,6 +573,26 @@
       background: transparent; color: var(--text); font: 600 14px var(--font); cursor: pointer;
     }
     #shortcut-bar button:active { background: var(--surface-active); }
+    /* Keys phone keyboards lack, on top of the keyboard (keybar.js). */
+    #key-bar {
+      position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); margin-bottom: 6px; z-index: 30;
+      display: flex; gap: 2px; padding: 4px; border-radius: var(--radius); max-width: calc(100vw - 12px);
+      touch-action: manipulation; -webkit-user-select: none; user-select: none;
+    }
+    #key-bar button {
+      flex: none; min-width: 44px; height: 40px; padding: 0 8px; border: 0; border-radius: var(--radius-sm);
+      background: transparent; color: var(--text); font: 600 17px var(--font); cursor: pointer;
+      display: grid; place-items: center;
+    }
+    #key-bar button:active { background: var(--surface-active); }
+    #key-bar .hide { color: var(--text-dim); }
+    #key-bar svg { width: 18px; height: 18px; }
+    #key-chip {
+      position: fixed; left: 50%; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 58px); transform: translateX(-50%); z-index: 30;
+      display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border: 0; border-radius: 999px;
+      color: var(--text); font: 600 14px var(--font); cursor: pointer;
+    }
+    #key-chip svg { width: 18px; height: 18px; }
     #auth .sso { display: block; padding: 11px; border-radius: var(--radius-sm); border: 1px solid var(--border); color: var(--text); text-align: center; text-decoration: none; font-weight: 600; }
     #auth .sso:hover { background: var(--surface-hover); }
     #auth .ldap { display: grid; gap: 10px; padding-top: 6px; border-top: 1px solid var(--border); }

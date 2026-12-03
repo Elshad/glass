@@ -347,6 +347,24 @@ pub(crate) async fn locate(x: f64, y: f64) -> Option<(u32, f64, f64, f32, f32)> 
     Some((d.id, nx * w as f64, ny * h as f64, nx as f32, ny as f32))
 }
 
+/// How many displays there are (0 when that can't be told).
+pub(crate) async fn display_count() -> usize {
+    displays().await.map_or(0, |d| d.len())
+}
+
+/// `locate` for many points at once: the displays are read once.
+pub(crate) async fn locator() -> impl Fn(f64, f64) -> Option<(u32, f64, f64)> {
+    let all: Vec<(DisplayInfo, (u32, u32))> = displays().await.unwrap_or_default().into_iter().map(|d| {
+        let size = shot_size(&d);
+        (d, size)
+    }).collect();
+    move |x, y| {
+        let (d, (w, h)) = all.iter().find(|(d, _)| x >= d.x && y >= d.y && x < d.x + d.points_width && y < d.y + d.points_height)?;
+        let (nx, ny) = ((x - d.x) / d.points_width.max(1.0), (y - d.y) / d.points_height.max(1.0));
+        Some((d.id, nx * *w as f64, ny * *h as f64))
+    }
+}
+
 pub(crate) fn announce(kind: &str, detail: String, at: Option<(u32, f32, f32)>) {
     let agent = match crate::grants::current() {
         crate::grants::Actor::Agent(g) => Some(g.client_name),
@@ -367,7 +385,7 @@ pub(crate) fn announce(kind: &str, detail: String, at: Option<(u32, f32, f32)>) 
 static POINTER: Mutex<Option<(f64, f64)>> = Mutex::new(None);
 
 /// Stopped while a step of a longer action was coming: the rest of it doesn't happen.
-fn still_allowed() -> Result<(), Refused> {
+pub(crate) fn still_allowed() -> Result<(), Refused> {
     if with(|s| s.status.stopped) {
         return Err(Refused("The user stopped the agent. Don't continue; tell them what you were doing.".into()));
     }
@@ -426,7 +444,33 @@ pub(crate) fn screen_visible() -> Result<(), Refused> {
     Ok(())
 }
 
-pub async fn screenshot(id: Option<u32>, max: Option<[u32; 2]>) -> Result<Value, Refused> {
+/// A snapshot's marks ([n, x, y, w, h], global points) whose element is what's on top at
+/// its middle: not behind another window. At most 99.
+async fn visible_marks(snap: &Value) -> Vec<[f64; 5]> {
+    let bundle = snap["bundle"].as_str().map(str::to_string);
+    let marks: Vec<[f64; 5]> = snap["marks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let a = m.as_array()?;
+            Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?, a.get(3)?.as_f64()?, a.get(4)?.as_f64()?])
+        })
+        .collect();
+    tokio::task::spawn_blocking(move || {
+        marks
+            .into_iter()
+            .filter(|m| m[3] > 0.0 && m[4] > 0.0)
+            .filter(|m| bundle.is_some() && crate::grants::target_app(crate::grants::Target::Point(m[1] + m[3] / 2.0, m[2] + m[4] / 2.0)) == bundle)
+            .take(99)
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// `marks`: a snapshot whose elements to number on the picture.
+pub async fn screenshot(id: Option<u32>, max: Option<[u32; 2]>, marks: Option<&Value>) -> Result<Value, Refused> {
     may_act(true).await?;
     screen_visible()?;
     let d = display(id).await?;
@@ -452,6 +496,14 @@ pub async fn screenshot(id: Option<u32>, max: Option<[u32; 2]>) -> Result<Value,
     .await
     .map_err(|e| Refused(e.to_string()))?
     .ok_or_else(|| Refused("couldn't take a screenshot of that display".into()))?;
+    let mut frame = frame;
+    for m in marks.and_then(|s| s["marks"].as_array()).into_iter().flatten() {
+        let Some([n, x, y, w, h]) = m.as_array().and_then(|a| <[Value; 5]>::try_from(a.clone()).ok()) else { continue };
+        let (Some(n), Some(x), Some(y), Some(w), Some(h)) = (n.as_u64(), x.as_f64(), y.as_f64(), w.as_f64(), h.as_f64()) else { continue };
+        // Global points to this picture's pixels.
+        let (sx, sy) = (frame.width as f64 / d.points_width.max(1.0), frame.height as f64 / d.points_height.max(1.0));
+        crate::marks::draw(&mut frame, n as usize, [(x - d.x) * sx, (y - d.y) * sy, w * sx, h * sy]);
+    }
     let png = crate::lossless::encode_png(&frame, [0, 0, frame.width, frame.height])
         .map_err(|e| Refused(format!("{e:#}")))?;
     with(|s| s.sizes.insert((asker(), id), (frame.width as u32, frame.height as u32)));
@@ -927,7 +979,7 @@ async fn http_status(peer: Peer, headers: HeaderMap) -> Response<Body> {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
-    Screenshot { display: Option<u32>, max_width: Option<u32>, max_height: Option<u32> },
+    Screenshot { display: Option<u32>, max_width: Option<u32>, max_height: Option<u32>, #[serde(default)] marks: bool },
     Click { display: Option<u32>, x: f64, y: f64, button: Option<String>, #[serde(default)] count: Option<u8> },
     Move { display: Option<u32>, x: f64, y: f64 },
     Drag { display: Option<u32>, from_x: f64, from_y: f64, to_x: f64, to_y: f64 },
@@ -944,7 +996,7 @@ pub enum Action {
         region: Option<[f64; 4]>,
         since: Option<u64>,
     },
-    Snapshot { app: Option<String>, #[serde(default)] all_windows: bool, max_lines: Option<usize> },
+    Snapshot { app: Option<String>, #[serde(default)] all_windows: bool, max_lines: Option<usize>, #[serde(default)] find: Option<String> },
     Press { #[serde(rename = "ref")] target: String },
     SetValue { #[serde(rename = "ref")] target: String, text: String },
     RequestHelp { text: String, wait_ms: Option<u64> },
@@ -953,6 +1005,10 @@ pub enum Action {
     /// Records the screen for `seconds`, or starts a recording (`start`) or stops one
     /// (`stop`, its id).
     Record { seconds: Option<f64>, #[serde(default)] start: bool, stop: Option<u64> },
+    /// One command in the owner's shell (`shell`): off unless the owner turned it on.
+    RunCommand { command: String, cwd: Option<String>, timeout_ms: Option<u64>, stdin: Option<String> },
+    /// Opens an app (name or bundle id) or a web page.
+    Open { app: Option<String>, url: Option<String> },
 }
 
 impl Action {
@@ -974,6 +1030,8 @@ impl Action {
             Action::Confirm { .. } => ("confirm", false),
             Action::CheckAnswer { .. } => ("check_answer", false),
             Action::Record { .. } => ("record", true),
+            Action::RunCommand { .. } => ("run_command", false),
+            Action::Open { .. } => ("open", false),
         }
     }
 
@@ -989,6 +1047,8 @@ impl Action {
             Action::Move { x, y, .. } | Action::Scroll { x, y, .. } => format!("at {x:.0}, {y:.0}"),
             Action::Drag { from_x, from_y, to_x, to_y, .. } => format!("{from_x:.0}, {from_y:.0} → {to_x:.0}, {to_y:.0}"),
             Action::Type { text } => format!("{} characters", text.chars().count()),
+            Action::RunCommand { command, .. } => format!("{} characters", command.chars().count()),
+            Action::Open { app, url } => app.clone().or_else(|| url.clone()).unwrap_or_default(),
             Action::Snapshot { app, .. } => app.clone().unwrap_or_default(),
             Action::Press { target } => target.clone(),
             Action::SetValue { target, text } => format!("{target}: {} characters", text.chars().count()),
@@ -1009,19 +1069,64 @@ pub async fn act(action: Action) -> Result<Value, Refused> {
     // changes since its `seq`.
     let input = !action.describe().1 && !matches!(action, Action::RequestHelp { .. } | Action::Confirm { .. } | Action::CheckAnswer { .. });
     let seq = crate::damage::seq();
+    // Where the keyboard is after it: enough, often, to go on without a screenshot.
+    let tell = matches!(action, Action::Click { .. } | Action::Drag { .. } | Action::Type { .. } | Action::Key { .. } | Action::Screenshot { .. } | Action::Open { .. } | Action::Press { .. } | Action::SetValue { .. });
+    let settle = matches!(action, Action::Click { .. } | Action::Key { .. } | Action::Press { .. });
+    let opening = matches!(action, Action::Open { .. });
     let mut v = run(action).await?;
     if input && let Some(o) = v.as_object_mut() {
         o.insert("seq".into(), json!(seq));
+    }
+    if tell {
+        if settle {
+            // Focus moves a moment after the click or key.
+            tokio::time::sleep(Duration::from_millis(120)).await;
+        }
+        if opening {
+            // An app takes a moment to come to the front.
+            tokio::time::sleep(Duration::from_millis(700)).await;
+        }
+        if let (Some(now), Some(o)) = (crate::elements::now().await, v.as_object_mut()) {
+            o.insert("now".into(), json!(now));
+        }
     }
     Ok(v)
 }
 
 async fn run(action: Action) -> Result<Value, Refused> {
     match action {
-        Action::Screenshot { display, max_width, max_height } => {
+        Action::Screenshot { display, max_width, max_height, marks } => {
             let max = (max_width.is_some() || max_height.is_some())
                 .then(|| [max_width.unwrap_or(LARGEST), max_height.unwrap_or(LARGEST)]);
-            screenshot(display, max).await
+            if !marks {
+                return screenshot(display, max, None).await;
+            }
+            // The app in front, read first: its elements, numbered on the picture.
+            let mut snap = crate::elements::snapshot(None, false, None, None).await;
+            let mut display = display;
+            if let Ok(snap) = &mut snap {
+                let shown = visible_marks(snap).await;
+                // On the display most of them are on, unless one was named.
+                if display.is_none() {
+                    let locate = locator().await;
+                    let mut count = std::collections::HashMap::new();
+                    for m in &shown {
+                        if let Some((d, ..)) = locate(m[1] + m[3] / 2.0, m[2] + m[4] / 2.0) {
+                            *count.entry(d).or_insert(0) += 1;
+                        }
+                    }
+                    display = count.into_iter().max_by_key(|(_, n)| *n).map(|(d, _)| d);
+                }
+                snap["marks"] = json!(shown.iter().map(|m| json!([m[0] as u64, m[1], m[2], m[3], m[4]])).collect::<Vec<_>>());
+            }
+            let mut v = screenshot(display, max, snap.as_ref().ok()).await?;
+            if let Some(o) = v.as_object_mut() {
+                o.insert("snapshot_text".into(), match snap {
+                    Ok(s) => s["text"].clone(),
+                    Err(e) => json!(format!("(No numbered boxes: {})", e.0)),
+                });
+            }
+            Ok(v)
         }
         Action::Click { display, x, y, button, count } => {
             click(display, x, y, button.as_deref(), count.unwrap_or(1)).await
@@ -1041,7 +1146,7 @@ async fn run(action: Action) -> Result<Value, Refused> {
             };
             wait_for_change(display, w).await
         }
-        Action::Snapshot { app, all_windows, max_lines } => crate::elements::snapshot(app, all_windows, max_lines).await,
+        Action::Snapshot { app, all_windows, max_lines, find } => crate::elements::snapshot(app, all_windows, max_lines, find).await,
         Action::Press { target } => crate::elements::press(&target).await,
         Action::SetValue { target, text } => crate::elements::set_value(&target, &text).await,
         Action::RequestHelp { text, wait_ms } => ask("help", &text, wait_ms.map(Duration::from_millis)).await,
@@ -1054,6 +1159,8 @@ async fn run(action: Action) -> Result<Value, Refused> {
             (None, true) => crate::clips::start().await,
             (None, false) => crate::clips::record(crate::clips::record_len(seconds.unwrap_or(5.0))?).await,
         },
+        Action::RunCommand { command, cwd, timeout_ms, stdin } => crate::shell::run(command, cwd, timeout_ms, stdin).await,
+        Action::Open { app, url } => crate::launch::open(app, url).await,
     }
 }
 

@@ -20,6 +20,7 @@ import { createPush } from './push.js';
 import { createDevice } from './device.js';
 import { createFiles } from './files.js';
 import { createCursor } from './cursor.js';
+import { createKeyBar } from './keybar.js';
 
 // Shortcuts iPadOS keeps for itself (no web page or app can capture them), sent as one tap.
 const CMD = K.MetaLeft;
@@ -383,6 +384,9 @@ function onRecording({ on, path }) {
   log('info', `recording ${on ? 'started' : 'stopped'}`, { path });
 }
 
+// Arrow keys over the on-screen keyboard, and the keyboard up when a text field has focus.
+const keyBar = mobile ? createKeyBar({ keySink: document.getElementById('keys'), screens, sendCombo: (keys) => input.sendCombo(keys), K, storage, watch: (on) => control({ t: 'watchTextFocus', on }) }) : null;
+
 const ui = createUI({
   onOpenMachines: loadMachines,
   onWakeMachine: (m) => control({ t: 'wake', dns: m.dns }),
@@ -434,6 +438,7 @@ const ui = createUI({
   fitSizes: () => fitSizes(),
   deviceName: () => deviceLabel().replace(/^.* on /, ''),
   onKeyboard: () => input.focusKeys(),
+  autoKeyboard: keyBar && { on: () => keyBar.auto, set: (on) => keyBar.setAuto(on) },
   onUploadFiles: uploadFiles,
   onRequestFiles: () => {
     control({ t: 'pickFiles' });
@@ -950,6 +955,7 @@ function onControl(msg) {
       perms = msg.perms ?? perms;
       features = msg.features ?? {};
       inputAllowed = perms.input;
+      keyBar?.connected(perms.input);
       ui.setPerms(perms);
       chat.setAvailable(true);
       files.setAvailable(Boolean(msg.features?.browse));
@@ -1083,6 +1089,9 @@ function onControl(msg) {
       sharpMode = msg.mode;
       ui.setSharp({ mode: msg.mode });
       log('info', `sharp text: ${msg.mode}`);
+      break;
+    case 'textFocus':
+      keyBar?.textFocus(msg.on);
       break;
     case 'privacy':
       ui.setPrivacyOn(msg.on);
