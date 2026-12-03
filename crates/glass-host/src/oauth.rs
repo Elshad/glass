@@ -1700,7 +1700,7 @@ async fn mcp(headers: HeaderMap, body: axum::body::Bytes) -> Response<Body> {
         "tools/list" => json!({ "tools": tools_for(&g) }),
         "tools/call" => {
             let name = req["params"]["name"].as_str().unwrap_or("");
-            if !crate::mcp::tools().as_array().is_some_and(|t| t.iter().any(|t| t["name"] == name)) || name == "list_machines" {
+            if !crate::mcp::tools().as_array().is_some_and(|t| t.iter().any(|t| t["name"] == name)) || matches!(name, "list_machines" | "run_command") {
                 return Json(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32602, "message": format!("Unknown tool: {name}") } })).into_response();
             }
             let args = match req["params"]["arguments"].clone() {
@@ -1745,7 +1745,7 @@ fn tools_for(g: &Grant) -> Vec<Value> {
         .cloned()
         .unwrap_or_default()
         .into_iter()
-        .filter(|t| t["name"] != "list_machines")
+        .filter(|t| !matches!(t["name"].as_str(), Some("list_machines" | "run_command")))
         .filter(|t| g.has(needed(t["name"].as_str().unwrap_or(""))))
         .map(|mut t| {
             if let Some(p) = t["inputSchema"]["properties"].as_object_mut() {
@@ -1789,6 +1789,37 @@ async fn run_tool(g: &Grant, name: &str, args: &Value) -> Result<Vec<Value>, Str
             if after {
                 let _ = act(crate::mcp::wait_after(&display, &v), false).await;
                 let shot = act(json!({ "action": "screenshot", "display": display }), false).await?;
+                out.extend(crate::mcp::show(Show::Shot, &shot));
+            }
+            Ok(out)
+        }
+        Step::Batch { steps, after } => {
+            use crate::mcp::{BatchStep, batch_line, batch_report};
+            let (total, mut lines, mut last, mut shown) = (steps.len(), Vec::new(), Value::Null, Value::Null);
+            let mut charge = true;
+            for (i, step) in steps.into_iter().enumerate() {
+                match step {
+                    BatchStep::Pause(d) => {
+                        tokio::time::sleep(d).await;
+                        lines.push(format!("{}. pause: {} ms", i + 1, d.as_millis()));
+                    }
+                    // The batch counts once against the hour, like one call.
+                    BatchStep::Act { tool, action, show, display } => match act(action, std::mem::take(&mut charge)).await {
+                        Ok(v) => {
+                            lines.push(batch_line(i, &tool, show, &v));
+                            if !display.is_null() {
+                                shown = display;
+                            }
+                            last = v;
+                        }
+                        Err(why) => return batch_report(lines, &last, Some((i, total, why))),
+                    },
+                }
+            }
+            let mut out = batch_report(lines, &last, None)?;
+            if after {
+                let _ = act(crate::mcp::wait_after(&shown, &last), false).await;
+                let shot = act(json!({ "action": "screenshot", "display": shown }), false).await?;
                 out.extend(crate::mcp::show(Show::Shot, &shot));
             }
             Ok(out)

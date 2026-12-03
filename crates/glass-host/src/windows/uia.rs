@@ -23,7 +23,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_ValueValuePropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowTextLengthW, IsWindowVisible,
+    EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, IsWindowVisible,
 };
 use windows::core::{BOOL, Interface};
 
@@ -269,6 +269,7 @@ impl Walker {
             editable,
             cut: false,
             handle: None,
+            frame: s.frame,
             children: Vec::new(),
         };
         if press || editable {
@@ -497,6 +498,74 @@ pub fn focus_is_password() -> bool {
     let Ok(automation) = automation() else { return false };
     // SAFETY: plain COM calls.
     unsafe { automation.GetFocusedElement().and_then(|el| el.CurrentIsPassword()).is_ok_and(|b| b.as_bool()) }
+}
+
+/// Whether the focused control takes typing (an edit box, or an editable combo box or
+/// document); `None` when UI Automation can't say.
+pub fn focus_takes_text() -> Option<bool> {
+    let automation = automation().ok()?;
+    // SAFETY: plain COM calls.
+    unsafe {
+        let el = automation.GetFocusedElement().ok()?;
+        let control = el.CurrentControlType().ok()?.0;
+        if !convert::editable(control) {
+            return Some(false);
+        }
+        let read_only = el
+            .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+            .ok()
+            .and_then(|p| p.CurrentIsReadOnly().ok())
+            .map(|r| r.as_bool());
+        // An edit box without a value pattern is still one; a document or combo box takes
+        // text only when it says it does.
+        Some(match read_only {
+            Some(r) => !r,
+            None => control == convert::control::EDIT,
+        })
+    }
+}
+
+/// The app, window and element that have the keyboard, for an agent to know where its
+/// input went without a screenshot.
+pub fn focus() -> Option<crate::elements::Focus> {
+    // SAFETY: plain query.
+    let fg = unsafe { GetForegroundWindow() };
+    if fg.is_invalid() {
+        return None;
+    }
+    let app = found(front::window_pid(fg));
+    let mut buf = [0u16; 512];
+    // SAFETY: a buffer of the length given.
+    let n = unsafe { GetWindowTextW(fg, &mut buf) };
+    let window = Some(String::from_utf16_lossy(&buf[..n.max(0) as usize]).trim().to_string()).filter(|t| !t.is_empty());
+    let mut f = crate::elements::Focus {
+        pid: app.pid,
+        bundle: app.bundle,
+        app: app.name,
+        window,
+        role: None,
+        name: None,
+        value: None,
+        editable: false,
+    };
+    if let Ok(automation) = automation() {
+        // SAFETY: plain COM calls.
+        unsafe {
+            if let Ok(el) = automation.GetFocusedElement() {
+                let control = el.CurrentControlType().map_or(0, |c| c.0);
+                let password = el.CurrentIsPassword().is_ok_and(|b| b.as_bool());
+                let value = el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok();
+                let writable = value.as_ref().and_then(|p| p.CurrentIsReadOnly().ok()).map(|r| !r.as_bool());
+                f.editable = convert::editable(control) && writable.unwrap_or(control == convert::control::EDIT);
+                f.name = text(el.CurrentName());
+                if f.editable && !password {
+                    f.value = value.and_then(|p| text(p.CurrentValue()));
+                }
+                f.role = Some(convert::short_role(control, password).to_string());
+            }
+        }
+    }
+    Some(f)
 }
 
 /// What a UI Automation call's result says about whether the app did it.

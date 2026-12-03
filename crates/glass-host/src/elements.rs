@@ -35,6 +35,8 @@ pub struct Node {
     pub cut: bool,
     /// Its place in `Walk::handles`, when it can be acted on.
     pub handle: Option<usize>,
+    /// Where it is: x, y, width, height in global points.
+    pub frame: Option<[f64; 4]>,
     pub children: Vec<Node>,
 }
 
@@ -59,6 +61,22 @@ pub struct Now {
     pub enabled: bool,
     /// Where it is: x, y, width, height in global points.
     pub frame: Option<[f64; 4]>,
+}
+
+/// Where the keyboard is: the app and window in front and the element with the focus.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+pub struct Focus {
+    pub pid: i32,
+    pub bundle: String,
+    pub app: String,
+    pub window: Option<String>,
+    /// Short and lowercase, as in snapshots; none when nothing in the app has the focus.
+    pub role: Option<String>,
+    pub name: Option<String>,
+    /// A text field's text (never a password field's).
+    pub value: Option<String>,
+    /// It (or what it's in) takes typing.
+    pub editable: bool,
 }
 
 /// What became of an action, as far as the app says.
@@ -103,6 +121,9 @@ mod ax {
         Outcome::Failed(NOT_HERE.into())
     }
     pub fn value(_: &Element) -> Option<String> {
+        None
+    }
+    pub fn focus() -> Option<super::Focus> {
         None
     }
 }
@@ -201,15 +222,25 @@ fn label(role: &str, name: Option<&str>) -> String {
 /// Which nodes to show, at what depth, in order. A node shows if it can be acted on, is
 /// text, is a window or menu, or was cut short; an unnamed one that doesn't is left out
 /// (its children take its place), and a named one shows only if something under it does.
-fn lines<'a>(n: &'a Node, depth: usize, root: bool, out: &mut Vec<(usize, &'a Node)>) {
-    let text = matches!(n.role.as_str(), "text" | "heading") && n.name.is_some();
+///
+/// Text that only repeats what the line above it says (a link's or heading's own words,
+/// in pieces or whole) is left out: `above` is that link's or heading's name.
+fn lines<'a>(n: &'a Node, depth: usize, root: bool, above: Option<&'a str>, out: &mut Vec<(usize, &'a Node)>) {
+    let repeats = n.role == "text" && n.children.is_empty() && matches!((&n.name, above), (Some(t), Some(a)) if a.contains(t.trim()));
+    let text = matches!(n.role.as_str(), "text" | "heading") && n.name.is_some() && !repeats;
     let show = root || n.handle.is_some() || text || n.cut;
     let start = out.len();
     if show {
         out.push((depth, n));
     }
+    // Only what can be acted on or is a heading speaks for the text under it.
+    let above = match show {
+        true if n.handle.is_some() || n.role == "heading" => n.name.as_deref(),
+        true => None,
+        false => above,
+    };
     for c in &n.children {
-        lines(c, if show { depth + 1 } else { depth }, false, out);
+        lines(c, if show { depth + 1 } else { depth }, false, above, out);
     }
     if !show && n.name.is_some() && out.len() > start {
         out.insert(start, (depth, n));
@@ -250,17 +281,41 @@ fn line(depth: usize, n: &Node, r: Option<&str>) -> String {
 }
 
 /// A walk as text, the nodes that got refs (e1 first), and how many lines didn't fit.
-fn render<'a>(id: &str, roots: &'a [Node], most: usize) -> (String, Vec<&'a Node>, usize) {
+/// With `find`, only lines whose name or value has it (any case), under the lines they're in.
+/// `at` says where to click a line's element, in the agent's screenshot pixels.
+fn render<'a>(id: &str, roots: &'a [Node], most: usize, find: Option<&str>, at: &dyn Fn(&Node) -> Option<String>) -> (String, Vec<&'a Node>, usize) {
     let mut all = Vec::new();
     for r in roots {
-        lines(r, 0, true, &mut all);
+        lines(r, 0, true, None, &mut all);
+    }
+    if let Some(q) = find.map(str::to_lowercase).filter(|q| !q.trim().is_empty()) {
+        let hit = |n: &Node| [&n.name, &n.value].into_iter().flatten().any(|t| t.to_lowercase().contains(q.trim()));
+        let mut keep = vec![false; all.len()];
+        for i in (0..all.len()).filter(|&i| hit(all[i].1)) {
+            keep[i] = true;
+            // The lines it's in: each nearest line above at a shallower depth.
+            let mut depth = all[i].0;
+            for j in (0..i).rev() {
+                if depth == 0 {
+                    break;
+                }
+                if all[j].0 < depth {
+                    keep[j] = true;
+                    depth = all[j].0;
+                }
+            }
+        }
+        all = all.into_iter().zip(keep).filter_map(|(l, k)| k.then_some(l)).collect();
     }
     let mut out = String::new();
     let mut refs = Vec::new();
     for (depth, n) in all.iter().take(most) {
         let r = n.handle.map(|_| {
             refs.push(*n);
-            format!("@{id}:e{}", refs.len())
+            match at(n) {
+                Some(at) => format!("@{id}:e{} {at}", refs.len()),
+                None => format!("@{id}:e{}", refs.len()),
+            }
         });
         out += &line(*depth, n, r.as_deref());
         out.push('\n');
@@ -286,7 +341,37 @@ fn readable(app: &Found) -> Result<(), Refused> {
     Ok(())
 }
 
-pub async fn snapshot(app: Option<String>, all_windows: bool, most: Option<usize>) -> Result<Value, Refused> {
+/// Where the keyboard is now, in a line: `Safari, window "Inbox"; focus: textfield
+/// "To" = "ann@" (takes typing)`. What an agent under a grant may not read shows as just
+/// the app. `None` where that can't be told (Linux).
+pub async fn now() -> Option<String> {
+    let f = blocking(ax::focus).await.ok()??;
+    let mut s = if f.app.is_empty() { "?".to_string() } else { f.app.clone() };
+    if readable(&Found { pid: f.pid, bundle: f.bundle.clone(), name: f.app.clone() }).is_err() {
+        return Some(s);
+    }
+    if let Some(w) = &f.window {
+        s += &format!(", window {:?}", clip(w, 80));
+    }
+    match &f.role {
+        Some(role) => {
+            s += &format!("; focus: {role}");
+            if let Some(n) = &f.name {
+                s += &format!(" {:?}", clip(n, 60));
+            }
+            if let Some(v) = &f.value {
+                s += &format!(" = {:?}", clip(v, 80));
+            }
+            if f.editable {
+                s += " (takes typing)";
+            }
+        }
+        None => s += "; nothing has the keyboard focus",
+    }
+    Some(s)
+}
+
+pub async fn snapshot(app: Option<String>, all_windows: bool, most: Option<usize>, find: Option<String>) -> Result<Value, Refused> {
     crate::computer::may_act(true).await?;
     let found = blocking(move || ax::find_app(app.as_deref())).await?.map_err(Refused)?;
     readable(&found)?;
@@ -298,7 +383,16 @@ pub async fn snapshot(app: Option<String>, all_windows: bool, most: Option<usize
     .await?;
     let walk = walk.map_err(Refused)?;
     let id = new_id();
-    let (tree, refs, more) = render(&id, &walk.roots, most.unwrap_or(LINES).clamp(20, MOST_LINES));
+    // Where each element is in the agent's screenshots: one display's pixels, or `d<id>`
+    // after them when there are several. None when it's scrolled off or hidden.
+    let locate = crate::computer::locator().await;
+    let several = crate::computer::display_count().await > 1;
+    let at = |n: &Node| {
+        let (x, y) = center(n.frame)?;
+        let (d, px, py) = locate(x, y)?;
+        Some(if several { format!("at {px:.0},{py:.0} d{d}") } else { format!("at {px:.0},{py:.0}") })
+    };
+    let (tree, refs, more) = render(&id, &walk.roots, most.unwrap_or(LINES).clamp(20, MOST_LINES), find.as_deref(), &at);
 
     // Keep what got a ref; let the rest go.
     let mut handles: Vec<Option<ax::Element>> = walk.handles.into_iter().map(Some).collect();
@@ -310,15 +404,27 @@ pub async fn snapshot(app: Option<String>, all_windows: bool, most: Option<usize
     let count = kept.len();
     keep(Snapshot { id: id.clone(), asker: crate::computer::asker(), pid: found.pid, app: found.name.clone(), kept });
 
-    let mut head = format!("{} ({}), snapshot {id}: {count} elements to act on with press or set_value, by ref.", found.name, found.bundle);
+    let mut head = format!(
+        "{} ({}), snapshot {id}: {count} elements to act on with press or set_value, by ref; \"at x,y\" is where it is in screenshot pixels, for click.",
+        found.name, found.bundle
+    );
     if walk.partial {
         head += " Parts marked … weren't read (too large or slow): use screenshot for those.";
+    }
+    if let Some(q) = find.as_deref().filter(|q| !q.trim().is_empty()) {
+        head += &if tree.is_empty() {
+            format!(" Nothing in it says {q:?}: try other words, or a snapshot without find.")
+        } else {
+            format!(" Only what says {q:?}, under what it's in.")
+        };
     }
     if more > 0 {
         head += &format!(" {more} more lines not shown (pass max_lines for more).");
     }
     crate::computer::announce("snapshot", format!("of {}", found.name), None);
-    Ok(json!({ "text": format!("{head}\n\n{tree}"), "snapshot": id, "refs": count }))
+    // Where each ref is (global points), for numbering them on a screenshot.
+    let marks: Vec<Value> = refs.iter().enumerate().filter_map(|(i, n)| n.frame.map(|f| json!([i + 1, f[0], f[1], f[2], f[3]]))).collect();
+    Ok(json!({ "text": format!("{head}\n\n{tree}"), "snapshot": id, "refs": count, "marks": marks, "bundle": found.bundle }))
 }
 
 /// The element a ref names, checked to be still there and still the same: what it says
@@ -349,6 +455,22 @@ fn center(frame: Option<[f64; 4]>) -> Option<(f64, f64)> {
     frame.map(|[x, y, w, h]| (x + w / 2.0, y + h / 2.0))
 }
 
+/// Clicks the middle of an element of app `pid`, if that's on a display and that app is
+/// what's there (not a window over it). `None` when it isn't: nothing was done.
+async fn click_on(pid: i32, frame: Option<[f64; 4]>, what: &str) -> Result<Option<String>, Refused> {
+    let Some((x, y)) = center(frame) else { return Ok(None) };
+    let Some((display, px, py, ..)) = crate::computer::locate(x, y).await else { return Ok(None) };
+    let (at, owner) = blocking(move || {
+        (crate::grants::target_app(crate::grants::Target::Point(x, y)), crate::grants::target_app(crate::grants::Target::App(pid)))
+    })
+    .await?;
+    if at.is_none() || at != owner {
+        return Ok(None);
+    }
+    crate::computer::click(Some(display), px, py, None, 1).await?;
+    Ok(Some(format!("{what} has no press through {VIA}, so it was clicked (at {px:.0}, {py:.0} on display {display}).")))
+}
+
 /// Where to click instead, in the agent's screenshot pixels.
 async fn click_instead(frame: Option<[f64; 4]>) -> String {
     match center(frame) {
@@ -370,7 +492,7 @@ async fn show_at(kind: &str, detail: String, frame: Option<[f64; 4]>) {
 
 pub async fn press(r: &str) -> Result<Value, Refused> {
     crate::computer::may_act(false).await?;
-    let (_, kept, what, frame) = current(r).await?;
+    let (pid, kept, what, frame) = current(r).await?;
     let k = kept.clone();
     let outcome = blocking(move || ax::press(&k.handle)).await?;
     let said = match outcome {
@@ -379,6 +501,10 @@ pub async fn press(r: &str) -> Result<Value, Refused> {
             "Pressed {what}, but the app didn't confirm it in time (it may be busy, or a dialog opened). Check with snapshot or screenshot before pressing again."
         ),
         Outcome::Unsupported => {
+            // Many web page elements have no press: click it, when it's what's on top there.
+            if let Some(said) = click_on(pid, frame, &what).await? {
+                return Ok(json!({ "text": said }));
+            }
             return Err(Refused(format!("{what} can't be pressed through {VIA}; nothing was done.{}", click_instead(frame).await)));
         }
         Outcome::Gone => return Err(Refused(format!("{what} is gone (the window changed). Take a new snapshot. Nothing was done."))),
@@ -442,6 +568,7 @@ mod tests {
             editable: false,
             cut: false,
             handle,
+            frame: None,
             children,
         }
     }
@@ -464,7 +591,7 @@ mod tests {
             node("text", Some("Hello"), None, vec![]),
         ]);
         let roots = [tree];
-        let (text, refs, more) = render("ab12", &roots, 100);
+        let (text, refs, more) = render("ab12", &roots, 100, None, &|_| None);
         assert_eq!(
             text,
             "window \"Doc\"\n  button \"Save\" @ab12:e1\n  group \"Sidebar\"\n    link \"Home\" @ab12:e2\n  text \"Hello\"\n"
@@ -473,10 +600,46 @@ mod tests {
     }
 
     #[test]
+    fn text_that_repeats_its_link_or_heading_is_left_out() {
+        let tree = node("webarea", Some("Page"), None, vec![
+            node("link", Some("Issues (1)"), Some(0), vec![
+                node("text", Some("Issues"), None, vec![]),
+                node("text", Some("("), None, vec![]),
+                node("text", Some("1"), None, vec![]),
+            ]),
+            node("heading", Some("Menu"), None, vec![node("text", Some("Menu"), None, vec![])]),
+            node("group", Some("Sidebar"), None, vec![node("text", Some("bar"), None, vec![])]),
+            node("link", Some("More"), Some(1), vec![node("text", Some("Details"), None, vec![])]),
+        ]);
+        let roots = [tree];
+        let (text, _, _) = render("ab12", &roots, 100, None, &|_| None);
+        assert_eq!(
+            text,
+            "webarea \"Page\"\n  link \"Issues (1)\" @ab12:e1\n  heading \"Menu\"\n  group \"Sidebar\"\n    text \"bar\"\n  link \"More\" @ab12:e2\n    text \"Details\"\n"
+        );
+    }
+
+    #[test]
+    fn find_keeps_what_matches_and_what_its_in() {
+        let tree = node("window", Some("Mail"), None, vec![
+            node("group", Some("Toolbar"), None, vec![
+                node("button", Some("Send"), Some(0), vec![]),
+                node("button", Some("Attach"), Some(1), vec![]),
+            ]),
+            node("group", Some("Sidebar"), None, vec![node("link", Some("Inbox"), Some(2), vec![])]),
+            node("button", Some("Resend later"), Some(3), vec![]),
+        ]);
+        let roots = [tree];
+        let (text, refs, _) = render("ab12", &roots, 100, Some("SEND"), &|_| None);
+        assert_eq!(text, "window \"Mail\"\n  group \"Toolbar\"\n    button \"Send\" @ab12:e1\n  button \"Resend later\" @ab12:e2\n");
+        assert_eq!(refs.iter().map(|n| n.handle).collect::<Vec<_>>(), vec![Some(0), Some(3)]);
+    }
+
+    #[test]
     fn a_long_tree_stops_at_the_limit_and_says_so() {
         let kids = (0..10).map(|i| node("button", Some(&format!("B{i}")), Some(i), vec![])).collect();
         let roots = [node("window", None, None, kids)];
-        let (text, refs, more) = render("ab12", &roots, 4);
+        let (text, refs, more) = render("ab12", &roots, 4, None, &|_| None);
         assert_eq!(text.lines().count(), 4);
         assert_eq!(refs.len(), 3);
         assert_eq!(more, 7);

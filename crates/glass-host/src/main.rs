@@ -26,6 +26,7 @@ mod h264_vui;
 mod gamepad;
 mod ipc;
 mod keys;
+mod launch;
 mod ldap;
 mod lid;
 mod listen;
@@ -33,6 +34,7 @@ mod firewall_bind;
 mod lossless;
 #[cfg(not(target_os = "macos"))]
 mod mailbox;
+mod marks;
 mod mcp;
 mod oauth;
 mod media;
@@ -56,6 +58,7 @@ mod scim;
 mod settings;
 mod signin;
 mod sharp;
+mod shell;
 mod terminal;
 mod wol;
 mod rate;
@@ -71,6 +74,7 @@ mod status;
 mod support;
 mod tailscale;
 mod testmode;
+mod text_focus;
 mod thumbs;
 mod update;
 mod viewers;
@@ -1449,6 +1453,11 @@ async fn run_host(args: Args) -> Result<()> {
         testmode::enable();
         info!("TEST MODE: test pattern, recorded input, in-memory clipboard");
     }
+    // Before anything slow: a first Tailscale certificate can take a minute, and setup has
+    // System Settings open by then, where Glass is only listed once it has asked.
+    if !args.test {
+        permissions::request_missing();
+    }
     if support::is_host() {
         info!("quick support session: {}", config_dir().display());
         support::watch_parent();
@@ -1583,7 +1592,6 @@ async fn run_host(args: Args) -> Result<()> {
                 platform::setup::input_settings()
             );
         }
-        permissions::request_missing();
         let display = loop {
             match video.set_layout(media::Layout::Single(None)) {
                 Ok(streams) => break streams[0].clone(),

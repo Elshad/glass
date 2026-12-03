@@ -446,6 +446,7 @@ async fn session(incoming: IncomingSession, shared: Arc<Shared>) -> Result<()> {
     // Draws the pointer itself (crate::cursor): gets its position as datagrams. Who it is
     // when it moves the pointer, to tell it whether the pointer is where its mouse is.
     let local_cursor = Arc::new(AtomicBool::new(false));
+    let text_focus = Arc::new(crate::text_focus::Watch::default());
     let driver = crate::cursor::new_driver();
     let mut cursor = crate::cursor::subscribe();
     let mut audio = shared.audio.subscribe();
@@ -682,6 +683,7 @@ async fn session(incoming: IncomingSession, shared: Arc<Shared>) -> Result<()> {
                         perms: perms.clone(),
                         mic_on: mic_on.clone(),
                         local_cursor: local_cursor.clone(),
+                        text_focus: text_focus.clone(),
                         driver,
                         acking: acking.clone(),
                     };
@@ -711,6 +713,7 @@ async fn session(incoming: IncomingSession, shared: Arc<Shared>) -> Result<()> {
                         perms: perms.clone(),
                         mic_on: mic_on.clone(),
                         local_cursor: local_cursor.clone(),
+                        text_focus: text_focus.clone(),
                         driver,
                         acking: acking.clone(),
                     };
@@ -751,6 +754,8 @@ struct SessionCtx {
     mic_on: Arc<AtomicBool>,
     /// Draws the pointer itself (crate::cursor).
     local_cursor: Arc<AtomicBool>,
+    /// Tells the viewer when a text field gets the keyboard (crate::text_focus).
+    text_focus: Arc<crate::text_focus::Watch>,
     /// Who this session is when it moves the pointer (`crate::cursor::moved_by`).
     driver: u64,
     /// The viewer acknowledges frames: its bitrate comes from those, not its reports.
@@ -1902,6 +1907,7 @@ async fn control(
             }
             ClientMsg::Media { .. } if !perms.input => refuse("This link is view only."),
             ClientMsg::Media { action, position } => crate::now_playing::command(&action, position),
+            ClientMsg::WatchTextFocus { on } => ctx.text_focus.set(on),
             ClientMsg::MicInstall if guest => refuse(OWNER_ONLY),
             ClientMsg::MicInstall => {
                 let tx = ctx.ctl_tx.clone();
@@ -2601,7 +2607,12 @@ async fn uni_stream(ctx: SessionCtx, mut stream: RecvStream) -> Result<()> {
                             InputEvent::MouseUp { button } => _ = buttons.remove(&button),
                             _ => {}
                         }
-                        ctx.shared.injector.lock().unwrap().handle(ev)
+                        // Apps move the focus on the press (most) or the release (some): look after both.
+                        let moves_focus = matches!(ev, InputEvent::MouseDown { .. } | InputEvent::MouseUp { .. } | InputEvent::KeyDown { .. } | InputEvent::KeyUp { .. });
+                        ctx.shared.injector.lock().unwrap().handle(ev);
+                        if moves_focus {
+                            ctx.text_focus.poke(&ctx.ctl_tx);
+                        }
                     }
                     None => continue,
                 }

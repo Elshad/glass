@@ -2,6 +2,26 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## 0.17.0
+
+December 3, 2026
+
+### Phones and tablets
+
+- **Arrow keys, Esc and Tab above the on-screen keyboard.** iOS and Android keyboards have none of them; a row of them now rides on top of the keyboard while it's up. The arrows repeat while held.
+- **The keyboard comes up by itself** when a text field on the computer gets the focus (a tap on a search box, Tab into a form), and goes away when it loses it, including fields inside web pages in Chrome, Edge, Brave and other Chromium browsers. Where the phone won't bring it up on its own, a Keyboard button does it in one tap. Turn it off under More › Keyboard for text fields.
+
+### Agents
+
+- **Fewer calls and fewer screenshots.** Clicks, keys, typing, `press`, `set_value` and `open` now answer with where the keyboard is (the app, window and focused field, with its text), so an agent often goes on without looking.
+- **`batch`** runs several steps (click, type, keys, pauses…) in one call and says where it stopped if one fails.
+- **`snapshot` with `find`** returns just the elements an agent is after, and every element says where it is in screenshot pixels, so it can be clicked without a screenshot.
+- **`screenshot` with `marks: true`** numbers the front app's elements on the picture (box 7 is ref `e7`), on the display that app is on, skipping anything covered by another window.
+- **`open`** opens an app or a web page directly (macOS). Agents from other devices can open only web links and apps their grant allows.
+- **`run_command`** runs a shell command and returns its exit code and output. It's off until you turn it on: Glass app › Settings › AI agents › Terminal commands, or `glass config agent-shell on`. Only your own agents (`glass mcp`) get it.
+- **Chrome's pages show up in `snapshot`.** Chrome 155 stopped building its page's accessibility tree for the switch Glass used; Glass now uses the one it still honors, and lets it go when unused so window animations come back.
+- `press` on something that can't be pressed through Accessibility clicks it instead, when it's in plain sight.
+
 ## 0.16.2
 
 December 2, 2026

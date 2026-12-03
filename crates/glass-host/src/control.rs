@@ -185,6 +185,8 @@ pub enum ClientMsg {
     FilesTrash { path: String },
     /// A small preview of an image or PDF (answered with `filesThumb`).
     FilesThumb { path: String },
+    /// Tell this viewer when a text field gets or loses the keyboard (`textFocus`).
+    WatchTextFocus { on: bool },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -289,6 +291,8 @@ pub enum ServerMsg {
     Codec { codec: &'static str },
     Recording { on: bool, path: Option<String> },
     Privacy { on: bool },
+    /// A text field has the keyboard (`on`) or no longer does; see `crate::text_focus`.
+    TextFocus { on: bool },
     /// Sharp text in force: "4:2:2", "sharp" or "off".
     Sharp { mode: &'static str },
     /// A guest pass for this device, traded for the link it opened (unix-seconds expiry).
