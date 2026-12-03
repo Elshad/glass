@@ -194,19 +194,36 @@ export async function stats(page) {
 /** Clicks a toolbar button (showing the toolbar first if it was hidden). */
 export async function toolbarClick(page, id) {
   if (await page.locator('#toolbar-show').isVisible()) await page.locator('#toolbar-show').click();
-  // On a phone-sized screen the button may be in its group's dropdown.
+  // On a phone-sized screen the button may be in its group's menu, labelled with its title.
   const button = page.locator(`#${id}`);
   if (!(await button.isVisible())) {
     const trigger = page.locator(`.tb-group:has(#${id}) .tb-trigger`);
-    if (await trigger.isVisible()) await trigger.click();
+    if (await trigger.isVisible()) {
+      const label = ((await button.getAttribute('title')) ?? '').replace(/\s*\(.*\)$/, '');
+      await trigger.click();
+      await page.locator('#group-panel [role^="menuitem"]', { hasText: label }).first().click();
+      return;
+    }
   }
   await button.click();
+}
+
+/** An item in an open toolbar menu (`#more-panel`, …) whose text includes `label`. */
+export function menuItem(page, panel, label) {
+  return page.locator(`${panel} [role^="menuitem"]`, { hasText: label }).first();
 }
 
 /** Opens a toolbar menu and clicks the item whose label starts with `label`. */
 export async function pickMenuItem(page, button, label) {
   await toolbarClick(page, button);
-  await page.locator('.panel:not(.hidden) button', { hasText: label }).first().click();
+  await page.locator('.panel[data-open] [role^="menuitem"]', { hasText: label }).first().click();
+}
+
+/** Answers the in-page confirmation (ui-sdk's alert dialog) that's showing. */
+export async function answerConfirm(page, agree) {
+  const dialog = page.locator('[data-slot="alert-dialog-content"][data-open]');
+  await expect(dialog).toBeVisible();
+  await dialog.locator(agree ? 'ui-alert-dialog-close[value="confirm"] button' : 'ui-alert-dialog-close:not([value="confirm"]) button').click();
 }
 
 /** Dispatches pointer events like a finger would, at a fraction of the canvas. */
@@ -232,4 +249,19 @@ export async function touch(page, canvasIndex, points) {
     },
     { canvasIndex, points },
   );
+}
+
+/** Taps a switch in the phone's settings sheet, once it has come up. Not `locator.click`: its
+ * scroll into view moves the sheet's scroll-snap drawer, which closes it. */
+export async function tapSheetSwitch(page, name) {
+  const sheet = page.locator('#sheet-content[data-open]');
+  await sheet.waitFor();
+  const sw = sheet.getByRole('switch', { name });
+  let box;
+  await expect.poll(async () => {
+    const was = box;
+    box = await sw.boundingBox();
+    return Boolean(was && box && was.y === box.y);
+  }).toBe(true);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }

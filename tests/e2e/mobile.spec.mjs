@@ -1,6 +1,6 @@
 // Phones: the toolbar's groups become dropdowns, and trackpad mode drives a cursor.
 
-import { Host, expectVideo, test, expect, toolbarClick } from './harness.mjs';
+import { Host, expectVideo, test, expect, toolbarClick, tapSheetSwitch } from './harness.mjs';
 
 const it = test.extend({
   host: async ({}, use) => {
@@ -31,19 +31,30 @@ it('the toolbar groups into dropdowns on a phone', async ({ browser, host }) => 
   const page = await (await browser.newContext(phone)).newPage();
   await page.goto(host.url());
   await expectVideo(page);
-  // Groups show as one button each; their buttons are behind it.
+  // Groups show as one button each; their buttons are in its menu.
   await expect(page.locator('#btn-upload')).toBeHidden();
   const files = page.locator('#tb-files .tb-trigger');
   await expect(files).toBeVisible();
   await files.click();
-  await expect(page.locator('#btn-upload')).toBeVisible();
-  await expect(page.locator('#tb-files')).toHaveClass(/open/);
-  // Picking one closes the dropdown; tapping elsewhere does too.
+  const groupMenu = page.locator('#group-panel');
+  await expect(groupMenu.getByRole('menuitem', { name: 'Send files to the computer' })).toBeVisible();
+  // Another group's button switches to its menu; a button that opens a menu opens it.
   await page.locator('#tb-view .tb-trigger').click();
-  await expect(page.locator('#tb-files')).not.toHaveClass(/open/);
-  await page.locator('#btn-more').click();
-  await expect(page.locator('#more-panel')).toBeVisible();
-  await expect(page.locator('#tb-view')).not.toHaveClass(/open/);
+  await expect(groupMenu.getByRole('menuitem', { name: 'Send files to the computer' })).toHaveCount(0);
+  await groupMenu.getByRole('menuitem', { name: 'More' }).click();
+  // On a phone, the More menu is a sheet of switches and buttons.
+  const sheet = page.locator('#sheet-content');
+  await expect(sheet).toBeVisible();
+  await expect(page.locator('#more-panel')).toBeHidden();
+  await expect(groupMenu).toBeHidden();
+  await expect(sheet.getByRole('switch', { name: 'Stats' })).toHaveAttribute('aria-checked', 'false');
+  await tapSheetSwitch(page, 'Stats');
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('#hud')).toBeVisible();
+  await toolbarClick(page, 'btn-more');
+  await expect(sheet.getByRole('switch', { name: 'Stats' })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
   // The toolbar fits on the screen.
   const box = await page.locator('#toolbar').boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(0);
@@ -105,7 +116,7 @@ it('trackpad mode moves a cursor, clicks, right-clicks, drags and scrolls', asyn
 
   // Off: touch is direct again (a tap clicks under the finger), and the cursor goes.
   await page.locator('#tb-input .tb-trigger').click();
-  await page.locator('#btn-trackpad').click();
+  await page.locator('#group-panel').getByRole('menuitemcheckbox', { name: 'Trackpad mode' }).click();
   await expect(page.locator('#tp-cursor')).toBeHidden();
 });
 
@@ -117,7 +128,7 @@ it('keyboard and mouse mode pauses and hides the picture, and the whole screen i
 
   // From the Computer menu (the dots).
   await toolbarClick(page, 'btn-more');
-  await page.getByRole('menuitemradio', { name: /Keyboard and mouse mode/ }).click();
+  await tapSheetSwitch(page, /Trackpad and keyboard only/);
   await expect(page.locator('#pad-hint')).toBeVisible();
   await expect(page.locator('#screens')).toHaveCSS('opacity', '0');
   await expect(page.locator('#tp-cursor')).toBeHidden();
@@ -148,7 +159,7 @@ it('input in keyboard and mouse mode keeps the video paused, even on a page repo
   await page.goto(host.url());
   await expectVideo(page);
   await toolbarClick(page, 'btn-more');
-  await page.getByRole('menuitemradio', { name: /Keyboard and mouse mode/ }).click();
+  await tapSheetSwitch(page, /Trackpad and keyboard only/);
   await expect.poll(() => host.clientLog(/^video paused/).length).toBeGreaterThan(0);
   await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });

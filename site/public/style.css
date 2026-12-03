@@ -90,6 +90,8 @@ header.site nav a:hover, footer.site a:hover { color: var(--text); }
   color: var(--text-dim); font: inherit; text-decoration: underline; text-underline-offset: 3px;
 }
 .os-switch:hover { color: var(--text); }
+ui-button { display: contents; }
+:where(.lg-glass-surface > ui-button > *) { position: relative; z-index: 2; }
 .copy {
   flex: none; padding: 9px 16px; border: 0; border-radius: 11px; cursor: pointer;
   background: var(--text); color: var(--bg); font: 600 14px var(--body);
@@ -340,9 +342,9 @@ section p { color: var(--text-dim); }
 
 .feedback { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: clamp(28px, 5vw, 72px); align-items: start; }
 .feedback p { margin: 18px 0 0; max-width: 46ch; }
-#feedback-form { display: grid; gap: 8px; }
-#feedback-form label { font-size: 14px; font-weight: 600; }
-#feedback-form label span { color: var(--text-faint); font-weight: 400; }
+#feedback-form, #feedback-form ui-field { display: grid; gap: 8px; }
+#feedback-form [data-slot="field-label"], #feedback-form ui-field-label { display: block; font-size: 14px; font-weight: 600; }
+#feedback-form ui-field-label span { color: var(--text-faint); font-weight: 400; }
 #feedback-form textarea, #feedback-form input {
   width: 100%; padding: 13px 15px; border: 1px solid var(--line-strong); border-radius: 10px;
   background: var(--bg-raised); color: var(--text); font: 16px var(--body);
@@ -352,6 +354,7 @@ section p { color: var(--text-dim); }
 #feedback-form textarea:focus, #feedback-form input:focus { outline: none; border-color: var(--accent); }
 #feedback-form ::placeholder { color: var(--text-faint); }
 #feedback-form .row { display: flex; gap: 10px; }
+#feedback-form ui-input { display: contents; }
 #feedback-form button {
   flex: none; padding: 0 22px; border: 0; border-radius: 10px; cursor: pointer;
   background: var(--accent); color: var(--accent-ink); font: 650 15px var(--body);

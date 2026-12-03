@@ -3,6 +3,15 @@
 // or approve an action) as cards to answer.
 
 const $ = (id) => document.getElementById(id);
+function button(text, className = '') {
+  const wrap = document.createElement('ui-button');
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = text;
+  if (className) b.className = className;
+  wrap.append(b);
+  return [wrap, b];
+}
 
 /** The banner stays this long after the agent's last step. */
 const IDLE_MS = 30_000;
@@ -68,7 +77,7 @@ export function createAgent({ control, locate }) {
     const card = document.createElement('div');
     card.className = 'agent-ask glass';
     card.dataset.id = id;
-    card.setAttribute('role', 'alertdialog');
+    card.setAttribute('role', 'group');
     const title = document.createElement('strong');
     title.textContent = kind === 'help'
       ? 'The agent needs your help'
@@ -76,6 +85,7 @@ export function createAgent({ control, locate }) {
     const body = document.createElement('p');
     // A consent's text ends with its request id, which isn't for people.
     body.textContent = kind === 'consent' ? text.replace(/ \[[^\]]+\]$/, '') : text;
+    card.setAttribute('aria-label', title.textContent);
     card.append(title, body);
     if (owner && kind === 'consent') {
       // Number matching: the right one is on the agent's sign-in page.
@@ -87,33 +97,25 @@ export function createAgent({ control, locate }) {
         render();
       };
       for (const n of choices ?? []) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'choice';
-        b.textContent = n;
+        const [wrap, b] = button(n, 'choice');
         b.addEventListener('click', () => answer(true, n));
-        row.append(b);
+        row.append(wrap);
       }
-      const no = document.createElement('button');
-      no.type = 'button';
-      no.textContent = 'Deny';
+      const [noWrap, no] = button('Deny');
       no.addEventListener('click', () => answer(false, null));
-      row.append(no);
+      row.append(noWrap);
       card.append(row);
     } else if (owner) {
+      const noteWrap = document.createElement('ui-input');
       const note = document.createElement('input');
+      noteWrap.append(note);
       note.type = 'text';
       note.placeholder = 'Note for the agent (optional)';
       note.setAttribute('aria-label', 'Note for the agent');
       const row = document.createElement('div');
       row.className = 'row';
-      const yes = document.createElement('button');
-      yes.type = 'button';
-      yes.className = 'primary';
-      yes.textContent = kind === 'help' ? 'Done, hand back' : 'Allow';
-      const no = document.createElement('button');
-      no.type = 'button';
-      no.textContent = kind === 'help' ? "Can't" : "Don't";
+      const [yesWrap, yes] = button(kind === 'help' ? 'Done, hand back' : 'Allow', 'primary');
+      const [noWrap, no] = button(kind === 'help' ? "Can't" : "Don't");
       const answer = (ok) => {
         control({ t: 'agentAnswer', id, ok, note: note.value.trim() || null });
         card.remove();
@@ -126,8 +128,8 @@ export function createAgent({ control, locate }) {
         if (e.key === 'Enter') answer(true);
       });
       note.addEventListener('keyup', (e) => e.stopPropagation());
-      row.append(no, yes);
-      card.append(note, row);
+      row.append(noWrap, yesWrap);
+      card.append(noteWrap, row);
     } else {
       const wait = document.createElement('p');
       wait.className = 'dim';

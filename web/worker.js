@@ -42,6 +42,7 @@ let token;
 let device; // e.g. "Safari on iPad", shown on the host
 let rtcPort; // remote access: WebRTC over the main thread instead of WebTransport
 let link; // magic link code; traded for a guest pass on first sign-in
+let grant; // a secret the owner's passkey can vouch for (remote access, see accountPasskey)
 let pass; // guest pass
 let wideColor = false; // the screen shows Display P3: draw video in it
 // This viewer draws the host's pointer itself (cursor.js), offered in hello.
@@ -119,7 +120,7 @@ function videoStream(index) {
 
 self.onmessage = async ({ data }) => {
   if (data.type === 'init') {
-    ({ url, certHash, token, link, pass, rtcPort, device } = data);
+    ({ url, certHash, token, link, pass, grant, rtcPort, device } = data);
     localCursor = Boolean(data.localCursor);
     wideColor = Boolean(data.wideColor);
     setDecoderStep(data.decoderStep ?? 0);
@@ -330,7 +331,7 @@ async function connect() {
   const control = await transport.createBidirectionalStream();
   stillWanted();
   controlWriter = control.writable.getWriter();
-  sendControl({ t: 'hello', token, link, pass, device, codecs, ua: navigator.userAgent, cursor: localCursor, acks: true });
+  sendControl({ t: 'hello', token, link, pass, grant, device, codecs, ua: navigator.userAgent, cursor: localCursor, acks: true });
   soundWaiting = audioOn || micOn;
   connectedAt = performance.now();
   if (!visible) sendControl({ t: 'video', on: false });

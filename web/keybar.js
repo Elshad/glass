@@ -7,6 +7,9 @@
 // hidden field with `inputmode="none"` (focused, no keyboard), and the answer only turns
 // the keyboard on: `inputmode` back to text. Where that doesn't bring it up, a button does.
 
+import './vendor/ui-sdk/web/toolbar.js';
+import './vendor/ui-sdk/web/button.js';
+
 const AUTO_KEY = 'glass.autoKeyboard';
 const REPEAT_DELAY_MS = 400;
 const REPEAT_EVERY_MS = 60;
@@ -24,11 +27,16 @@ export function createKeyBar({ keySink, screens, sendCombo, K, storage, watch })
   const quiet = () => keySink.inputMode === 'none'; // focused for later, no keyboard
   const keyboardUp = () => focused() && !quiet() && !!vv && vv.height < baseline - KEYBOARD_MIN_PX;
 
-  const bar = document.createElement('div');
+  // Its buttons act on pointerdown and never take focus, so the keyboard stays up.
+  const bar = document.createElement('ui-toolbar');
   bar.id = 'key-bar';
   bar.className = 'glass hidden';
-  bar.setAttribute('role', 'toolbar');
   bar.setAttribute('aria-label', 'Keys');
+  const item = (b) => {
+    const wrap = document.createElement('ui-toolbar-button');
+    wrap.append(b);
+    bar.append(wrap);
+  };
   const keys = [
     ['Escape', '⎋', [K.Escape], false],
     ['Tab', '⇥', [K.Tab], false],
@@ -55,7 +63,7 @@ export function createKeyBar({ keySink, screens, sendCombo, K, storage, watch })
     });
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, stop);
     b.addEventListener('contextmenu', (e) => e.preventDefault());
-    bar.append(b);
+    item(b);
   }
   const hide = document.createElement('button');
   hide.type = 'button';
@@ -68,7 +76,7 @@ export function createKeyBar({ keySink, screens, sendCombo, K, storage, watch })
     keySink.inputMode = 'none';
     keySink.blur();
   });
-  bar.append(hide);
+  item(hide);
 
   // iOS brings the keyboard up only inside a tap: when focusing from a message didn't, this
   // button does it in one tap.
@@ -85,6 +93,8 @@ export function createKeyBar({ keySink, screens, sendCombo, K, storage, watch })
     chipTimer = setTimeout(hideChip, 6000);
   };
   chip.addEventListener('pointerdown', (e) => e.preventDefault());
+  const chipWrap = document.createElement('ui-button');
+  chipWrap.append(chip);
   chip.addEventListener('click', () => {
     hideChip();
     keySink.inputMode = '';
@@ -92,7 +102,7 @@ export function createKeyBar({ keySink, screens, sendCombo, K, storage, watch })
     keySink.focus({ preventScroll: true });
     opened = true;
   });
-  document.body.append(bar, chip);
+  document.body.append(bar, chipWrap);
 
   let frame = 0;
   function place() {

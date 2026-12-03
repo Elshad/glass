@@ -208,6 +208,7 @@ test('the file browser shows what Explorer shows, previews pictures and uses the
   await expect(sheet.locator('img.thumb')).toHaveCount(1, { timeout: 15_000 });
   await sheet.getByText('vm-preview.png', { exact: true }).click();
   await sheet.getByRole('button', { name: 'Move to Recycle Bin' }).click();
+  await page.locator('ui-alert-dialog-close[value="confirm"] button').click();
   await expect
     .poll(() => desk('(New-Object -ComObject Shell.Application).Namespace(10).Items() | ForEach-Object Name'), { timeout: 15_000 })
     .toContain('vm-preview');
@@ -227,10 +228,10 @@ test('chat shows as a notification from Glass', async () => {
 
 test('one window can be streamed on its own', async () => {
   await page.locator('#btn-displays').click();
-  await page.locator('.panel:not(.hidden) button', { hasText: 'Notepad' }).first().click();
+  await page.locator('.panel[data-open] [role^="menuitem"]', { hasText: 'Notepad' }).first().click();
   await expect.poll(() => hostLog(), { timeout: 15_000 }).toMatch(/layout Window\(/);
   await page.locator('#btn-displays').click();
-  await page.locator('.panel:not(.hidden) button', { hasText: 'Display' }).first().click();
+  await page.locator('.panel[data-open] [role^="menuitem"]', { hasText: 'Display' }).first().click();
   await page.waitForTimeout(1500);
 });
 

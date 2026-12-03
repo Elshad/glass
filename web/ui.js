@@ -2,6 +2,15 @@
 
 import { CUSTOM_KEY, comboFromEvent, parseCustom, serializeCustom } from './shortcuts.js';
 import { droppedFiles } from './device.js';
+import './vendor/ui-sdk/web/menu.js';
+import './vendor/ui-sdk/web/toggle.js';
+import './vendor/ui-sdk/web/toolbar.js';
+import './vendor/ui-sdk/web/overlays.js';
+import './vendor/ui-sdk/web/drawer.js';
+import './vendor/ui-sdk/web/switch.js';
+import './vendor/ui-sdk/web/field.js';
+import { toast as toaster } from './vendor/ui-sdk/web/toast.js';
+import { confirm } from './vendor/ui-sdk/web/alert-dialog.js';
 
 const $ = (id) => document.getElementById(id);
 // localStorage can throw (private browsing, storage blocked).
@@ -18,28 +27,218 @@ const storageSet = (key, value) => {
   } catch {}
 };
 
+const span = (className, text) => Object.assign(document.createElement('span'), { className, textContent: text });
+// `kbd`: the meta is a keyboard shortcut, left out on touch screens.
+function itemText(el, label, meta, { kbd = false } = {}) {
+  const text = span('text', '');
+  text.append(span('label', label));
+  if (meta) text.append(span(kbd ? 'meta kbd' : 'meta', meta));
+  el.append(text);
+  el.setAttribute('label', label);
+  return el;
+}
+const closeMenuOf = (el) => el.closest('ui-menu')?.api.close();
+
+export function menuItem(label, meta, onSelect, { disabled = false, close = true, danger = false } = {}) {
+  const el = itemText(document.createElement('ui-menu-item'), label, meta);
+  if (disabled) el.setAttribute('disabled', '');
+  if (danger) el.classList.add('danger');
+  el.sheet = { select: onSelect, disabled };
+  if (!close) el.setAttribute('close-on-select', 'false');
+  el.addEventListener('select', (e) => onSelect?.(e));
+  return el;
+}
+
+// The app owns the state: `onToggle(on)` asks for it, `.checked` shows it.
+export function checkItem(label, meta, checked, onToggle, { close = false, kbd = false } = {}) {
+  const el = itemText(document.createElement('ui-menu-checkbox-item'), label, meta, { kbd });
+  el.sheet = { toggle: onToggle, close, kbd };
+  el.setAttribute('value', label);
+  el.checked = checked;
+  el.addEventListener('checkedchange', (e) => {
+    e.preventDefault();
+    if (close) closeMenuOf(el);
+    onToggle(e.detail.value, el);
+  });
+  return el;
+}
+
+export function radioGroup(name, value, entries, onChoose, heading) {
+  const group = document.createElement('ui-menu-radio-group');
+  group.setAttribute('name', name);
+  if (heading) group.append(menuHeading(heading));
+  for (const entry of entries) {
+    const el = itemText(document.createElement('ui-menu-radio-item'), entry.label, entry.meta);
+    el.setAttribute('value', String(entry.value));
+    el.setAttribute('close-on-select', '');
+    if (entry.title) el.title = entry.title;
+    if (entry.disabled) el.setAttribute('disabled', '');
+    group.append(el);
+  }
+  group.value = value == null ? null : String(value);
+  group.addEventListener('valuechange', (e) => {
+    e.preventDefault();
+    closeMenuOf(group);
+    const entry = entries.find((x) => String(x.value) === e.detail.value);
+    if (entry) onChoose(entry.value, false);
+  });
+  return group;
+}
+
+export const menuNote = (text) => Object.assign(document.createElement('p'), { className: 'note', textContent: text });
+export const menuHeading = (text) => Object.assign(document.createElement('ui-menu-group-label'), { textContent: text });
+export const menuSeparator = () => document.createElement('ui-menu-separator');
+
+// Replacing the highlighted item of an open menu would drop focus out of it.
+function fillMenu(panel, items) {
+  const had = panel.contains(document.activeElement) && document.activeElement !== panel;
+  panel.replaceChildren(...items);
+  if (had) panel.focus({ preventScroll: true });
+  panel.dispatchEvent(new Event('filled'));
+}
+
+// A phone gets these menus as a sheet of switches and buttons, made from the menu's items.
+const SHEET_MENUS = ['more', 'device'];
+const phone = () => matchMedia('(pointer: coarse) and (max-width: 700px)').matches;
+
+function sheetRows(panel, done) {
+  const out = [];
+  let group = null;
+  const row = (el) => {
+    if (!group) out.push((group = Object.assign(document.createElement('div'), { className: 'group' })));
+    group.append(el);
+  };
+  for (const item of panel.children) {
+    const tag = item.localName;
+    const label = item.getAttribute('label') ?? '';
+    // A switch already says on or off.
+    const meta = item.querySelector('.meta:not(.kbd)')?.textContent.replace(/^(on|off)$/, '');
+    if (tag === 'ui-menu-separator') {
+      group = null;
+    } else if (tag === 'ui-menu-group-label') {
+      group = null;
+      out.push(Object.assign(document.createElement('h3'), { className: 'heading', textContent: item.textContent }));
+    } else if (item.classList.contains('note')) {
+      group = null;
+      out.push(Object.assign(document.createElement('p'), { className: 'note', textContent: item.textContent }));
+    } else if (tag === 'ui-menu-checkbox-item' && item.sheet) {
+      const field = document.createElement('ui-field');
+      field.className = 'row';
+      field.innerHTML = '<div class="text"><ui-field-label></ui-field-label></div><ui-switch><ui-switch-thumb></ui-switch-thumb></ui-switch>';
+      field.querySelector('ui-field-label').textContent = label;
+      if (meta) field.querySelector('.text').append(Object.assign(document.createElement('ui-field-description'), { textContent: meta }));
+      const sw = field.querySelector('ui-switch');
+      customElements.whenDefined('ui-switch').then(() => (sw.checked = item.checked));
+      sw.addEventListener('checkedchange', (e) => {
+        e.preventDefault();
+        item.sheet.toggle(e.detail.value, item);
+        // The app shows its answer on the item (now, or when the menu is filled again).
+        queueMicrotask(() => (sw.checked = item.checked));
+        if (item.sheet.close) done();
+      });
+      row(field);
+    } else if (tag === 'ui-menu-item' && item.sheet) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = item.classList.contains('danger') ? 'row danger' : 'row';
+      b.innerHTML = '<span class="text"><span class="label"></span></span>';
+      b.querySelector('.label').textContent = label;
+      if (meta) b.querySelector('.text').append(span('meta', meta));
+      b.disabled = item.sheet.disabled;
+      b.addEventListener('click', (e) => {
+        done();
+        item.sheet.select?.(e);
+      });
+      row(b);
+    }
+  }
+  return out;
+}
+
+export function setPressed(button, on) {
+  const toggle = button.closest('ui-toggle');
+  if (toggle) toggle.pressed = on;
+}
+// A ui-toggle the app controls: a press asks, the app answers with `setPressed`.
+export function onPress(button, fn) {
+  button.closest('ui-toggle').addEventListener('pressedchange', (e) => {
+    e.preventDefault();
+    // After the toggle has settled on its refusal, so the app's answer sticks.
+    queueMicrotask(() => fn(e.detail.value, e));
+  });
+}
+
 
 export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () => {}, onSelectDisplay, onSharp, onListWindows, onSelectWindow, onShortcut, shortcuts, swapCmdOption, onSwapCmdOption, ctrlAsCmd, onCtrlAsCmd, pcKeyboard, onPcKeyboard, onKeyboard, onUploadFiles, onRequestFiles, onAudio, onMic, onFullscreen, onToggleStats, onPrivacy, onRestart, onSas, onToken, onTerminal = () => {}, onOpenDevice = () => {}, onTrackpad = () => {}, onPad = () => {}, autoKeyboard = null, onExtend = () => {}, resolution = 'auto', onResolution, fitSizes = () => [], deviceName = () => 'device' }) {
   const toolbar = $('toolbar');
-  // Each toolbar menu: its button and panel.
-  const menus = {
-    machines: { button: $('btn-machines'), panel: $('machines-panel') },
-    displays: { button: $('btn-displays'), panel: $('displays-panel') },
-    shortcuts: { button: $('btn-shortcuts'), panel: $('shortcuts-panel') },
-    more: { button: $('btn-more'), panel: $('more-panel') },
-    ports: { button: $('btn-ports'), panel: $('ports-panel') },
-    device: { button: $('btn-device'), panel: $('device-panel') },
-  };
+  const keys = $('keys');
+  const menus = Object.fromEntries(['machines', 'displays', 'shortcuts', 'more', 'ports', 'device'].map((name) => [
+    name,
+    { button: $(`btn-${name}`), menu: $(`${name}-menu`), panel: $(`${name}-panel`) },
+  ]));
+  const groupMenu = $('group-menu');
+  const allMenus = () => [groupMenu, ...Object.values(menus).map((m) => m.menu)];
   const fileInput = $('file-input');
-  const toasts = $('toasts');
   const auth = $('auth');
+
+  const sheet = $('sheet');
+  let sheetFor = null;
+  let sheetTyping = false;
+  const closeSheet = () => sheet.open && sheet.api.close();
+  function renderSheet() {
+    const { panel } = menus[sheetFor];
+    const at = document.activeElement?.closest?.('#sheet-body .row')?.textContent;
+    $('sheet-title').textContent = panel.dataset.sheetTitle ?? panel.getAttribute('aria-label');
+    $('sheet-body').replaceChildren(...sheetRows(panel, closeSheet));
+    const again = at && [...$('sheet-body').querySelectorAll('.row')].find((r) => r.textContent === at);
+    (again?.querySelector('ui-switch') ?? again)?.focus({ preventScroll: true });
+  }
+  $('sheet-content').finalFocus = () => (sheetTyping ? keys : menus[sheetFor]?.button ?? 'trigger');
+  for (const name of SHEET_MENUS) {
+    const { menu, panel } = menus[name];
+    menu.addEventListener('openchange', (e) => {
+      if (!e.detail.value || !phone()) return;
+      e.preventDefault();
+      queueMicrotask(() => menu.open && menu.api.close());
+      sheetTyping = document.activeElement === keys || typingAt.get(groupMenu) === true;
+      sheetFor = name;
+      renderSheet();
+      sheet.api.open();
+    });
+    panel.addEventListener('filled', () => sheet.open && sheetFor === name && renderSheet());
+  }
+
+  // Keys pressed in a menu, popover or dialog are for it, not the remote keyboard.
+  // So are Enter, Space and the arrows on a toolbar button reached with the keyboard (one
+  // focused by a click keeps sending them to the remote, as before).
+  const POPUPS = '[data-slot$="menu-content"], [data-slot="drawer-content"], [data-slot="popover-content"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="toast-region"]';
+  const TOOLBAR_KEYS = new Set(['Enter', ' ', 'ArrowDown', 'ArrowUp']);
+  for (const type of ['keydown', 'keyup', 'keypress']) {
+    document.addEventListener(type, (e) => {
+      if (!(e.target instanceof Element)) return;
+      if (e.target.closest(POPUPS)) e.stopPropagation();
+      else if (TOOLBAR_KEYS.has(e.key) && e.target.closest('#toolbar') && e.target.matches(':focus-visible')) e.stopPropagation();
+    });
+  }
+  // Opened while typing on the on-screen keyboard: closing goes back to typing, inside the
+  // tap that closed it, so iOS brings the keyboard back.
+  // A menu opened from a toolbar group's menu inherits whether that one was.
+  const typingAt = new Map();
+  for (const menu of allMenus()) {
+    const content = menu.querySelector('ui-menu-content');
+    menu.addEventListener('openchange', (e) => {
+      if (!e.detail.value) return;
+      const fromGroup = menu !== groupMenu && $('group-panel').contains(document.activeElement);
+      typingAt.set(menu, document.activeElement === keys || (fromGroup && typingAt.get(groupMenu)));
+    });
+    content.finalFocus = () => (typingAt.get(menu) ? keys : 'trigger');
+  }
 
   // Hidden only when asked (its last button); a small tab at the top brings it back.
   const TOOLBAR_HIDDEN_KEY = 'glass.toolbarHidden';
   const toolbarShow = $('toolbar-show');
   // Tapping the toolbar (or its tab) mustn't take focus from the field the on-screen
   // keyboard types into: iOS would put the keyboard away (hiding the toolbar did).
-  const keys = $('keys');
   for (const el of [toolbar, $('toolbar-show')]) {
     el.addEventListener('mousedown', (e) => {
       if (document.activeElement === keys && !e.target.closest('input, textarea')) e.preventDefault();
@@ -50,7 +249,7 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
     toolbar.classList.toggle('tucked', hide);
     toolbar.inert = hide;
     toolbarShow.classList.toggle('hidden', !hide);
-    if (hide) for (const name of Object.keys(menus)) setMenuOpen(name, false);
+    if (hide) closeMenus();
     // Keep typing: still in the tap, so focusing again keeps the keyboard up.
     if (typing && document.activeElement !== keys) keys.focus({ preventScroll: true });
     storageSet(TOOLBAR_HIDDEN_KEY, hide ? '1' : '0');
@@ -74,76 +273,68 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
     if (root.dataset.input !== input) root.dataset.input = input;
   }, { capture: true, passive: true });
 
-  // Toolbar buttons must not steal pointer events from the canvas logic or keep focus.
   const on = (id, fn) => $(id).addEventListener('click', (e) => { e.preventDefault(); fn(e); });
 
-  on('btn-machines', () => {
-    toggleMenu('machines');
-    if (!menus.machines.panel.classList.contains('hidden')) onOpenMachines();
-  });
-  on('btn-displays', () => {
-    toggleMenu('displays');
-    // Windows come and go, so ask for a fresh list each time the menu opens.
-    if (windowsAvailable && !menus.displays.panel.classList.contains('hidden')) onListWindows?.();
-  });
-  on('btn-shortcuts', () => toggleMenu('shortcuts'));
-  on('btn-more', () => toggleMenu('more'));
+  menus.machines.menu.addEventListener('openchange', (e) => e.detail.value && onOpenMachines());
+  // Windows come and go, so ask for a fresh list each time the menu opens.
+  menus.displays.menu.addEventListener('openchange', (e) => e.detail.value && windowsAvailable && onListWindows?.());
+  menus.device.menu.addEventListener('openchange', (e) => e.detail.value && onOpenDevice());
   on('btn-keyboard', onKeyboard);
   on('btn-upload', () => fileInput.click());
   on('btn-download', onRequestFiles);
   on('btn-audio', onAudio);
-  on('btn-mic', () => onMic?.());
+  onPress($('btn-mic'), () => onMic?.());
   on('btn-fullscreen', onFullscreen);
-  on('btn-terminal', onTerminal);
-  on('btn-ports', () => toggleMenu('ports'));
+  onPress($('btn-terminal'), () => onTerminal());
   on('btn-hide-toolbar', () => setToolbarHidden(true));
-  on('btn-trackpad', () => onTrackpad());
+  onPress($('btn-trackpad'), () => onTrackpad());
 
-  // Phones: each toolbar group is one button with a dropdown (CSS decides when). A group
-  // knows how many of its buttons show, so one with a single button shows it directly.
+  // Phones: each toolbar group is one button with a menu of its buttons (CSS decides when).
+  // A group knows how many of its buttons show, so one with a single button shows it directly.
   const groups = [...toolbar.querySelectorAll('.tb-group')];
+  const shownButtons = (g) => [...g.querySelectorAll('.tb-items button:not(.hidden)')];
   function countGroups() {
     for (const g of groups) {
-      // Dropdown labels: the button's title without its shortcut ("Fullscreen (Ctrl+…)").
-      for (const b of g.querySelectorAll('.tb-items > button')) {
-        const label = (b.title || '').replace(/\s*\(.*\)$/, '');
-        if (b.dataset.label !== label) b.dataset.label = label;
-      }
-      const n = String(g.querySelectorAll('.tb-items > button:not(.hidden)').length);
+      const n = String(shownButtons(g).length);
       if (g.dataset.n !== n) g.dataset.n = n;
     }
   }
   countGroups();
-  new MutationObserver(countGroups).observe(toolbar, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'title'] });
-  function setGroupOpen(group, open) {
-    group.classList.toggle('open', open);
-    group.querySelector('.tb-trigger')?.setAttribute('aria-expanded', String(open));
-  }
-  for (const g of groups) {
-    g.querySelector('.tb-trigger')?.addEventListener('click', (e) => {
-      e.preventDefault();
-      const open = !g.classList.contains('open');
-      for (const other of groups) setGroupOpen(other, other === g && open);
-      if (open) for (const name of Object.keys(menus)) setMenuOpen(name, false);
+  new MutationObserver(countGroups).observe(toolbar, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  // The group's menu mirrors its buttons: a toggle is a setting, a button that opens a menu
+  // or panel opens it (once this menu has closed), anything else is pressed.
+  function groupItems(g) {
+    return shownButtons(g).map((b) => {
+      // Their titles without the shortcut ("Fullscreen (Ctrl+…)").
+      const label = (b.title || '').replace(/\s*\(.*\)$/, '');
+      const icon = b.querySelector('svg')?.cloneNode(true);
+      let item;
+      const toggle = b.closest('ui-toggle');
+      const opens = b.closest('ui-menu-trigger, ui-popover-trigger, ui-dialog-trigger')?.getAttribute('for');
+      if (toggle) {
+        item = checkItem(label, '', toggle.pressed, () => b.click(), { close: true });
+      } else if (opens) {
+        item = menuItem(label, '', () => {
+          groupMenu.addEventListener('openchangecomplete', () => $(opens)?.api.open(), { once: true });
+        });
+      } else {
+        item = menuItem(label, '', () => b.click());
+      }
+      if (icon) {
+        icon.setAttribute('aria-hidden', 'true');
+        item.prepend(icon);
+      }
+      return item;
     });
-    // Picking something closes the dropdown (a button that opens a menu opens it after).
-    g.querySelector('.tb-items')?.addEventListener('click', () => setGroupOpen(g, false));
   }
-  addEventListener('pointerdown', (e) => {
-    for (const g of groups) if (g.classList.contains('open') && !g.contains(e.target)) setGroupOpen(g, false);
-  }, { capture: true });
-  addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    const open = groups.find((g) => g.classList.contains('open'));
-    if (!open) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    setGroupOpen(open, false);
-    open.querySelector('.tb-trigger')?.focus();
-  }, { capture: true });
-  on('btn-device', () => {
-    toggleMenu('device');
-    if (!menus.device.panel.classList.contains('hidden')) onOpenDevice();
+  groupMenu.addEventListener('openchange', (e) => {
+    if (!e.detail.value) return;
+    const g = $(groupMenu.api.getPayload?.() ?? e.detail.payload);
+    if (g) fillMenu($('group-panel'), groupItems(g));
+  });
+  groupMenu.addEventListener('payloadchange', (e) => {
+    const g = $(e.detail.value);
+    if (g) fillMenu($('group-panel'), groupItems(g));
   });
 
   fileInput.addEventListener('change', () => {
@@ -160,93 +351,28 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
     if (files.length) onUploadFiles(files);
   });
 
-  addEventListener('keydown', (e) => {
-    // While recording a shortcut, Escape cancels the recording instead.
-    if (e.key !== 'Escape' || recording) return;
-    const open = Object.keys(menus).find((name) => !menus[name].panel.classList.contains('hidden'));
-    if (!open) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    setMenuOpen(open, false);
-    menus[open].button.focus();
-  }, { capture: true });
-
-  function setMenuOpen(name, open) {
-    const { button, panel } = menus[name];
-    panel.classList.toggle('hidden', !open);
-    button.setAttribute('aria-expanded', String(open));
+  function closeMenu(name) {
+    const { menu } = menus[name];
+    if (menu.open) menu.api.close();
   }
-  function toggleMenu(name) {
-    for (const other of Object.keys(menus)) {
-      setMenuOpen(other, other === name && menus[name].panel.classList.contains('hidden'));
-    }
-  }
-  addEventListener('pointerdown', (e) => {
-    for (const [name, { button, panel }] of Object.entries(menus)) {
-      if (!panel.contains(e.target) && !button.contains(e.target)) setMenuOpen(name, false);
-    }
-  }, { capture: true });
-
-  function menuItem(label, meta, { checked, onSelect }) {
-    const b = document.createElement('button');
-    b.setAttribute('role', checked === undefined ? 'menuitem' : 'menuitemradio');
-    if (checked !== undefined) b.setAttribute('aria-checked', String(checked));
-    const l = document.createElement('span');
-    l.textContent = label;
-    const m = document.createElement('span');
-    m.className = 'meta';
-    m.textContent = meta;
-    b.append(l, m);
-    b.addEventListener('click', onSelect);
-    return b;
+  function closeMenus() {
+    closeSheet();
+    for (const menu of allMenus()) if (menu.open) menu.api.close();
   }
 
   function toggleItem(label, meta, initial, onChange) {
-    let on = initial;
-    const item = menuItem(label, meta, {
-      checked: on,
-      onSelect: () => {
-        on = !on;
-        item.setAttribute('aria-checked', String(on));
-        onChange(on);
-      },
+    return checkItem(label, meta, initial, (on, item) => {
+      item.checked = on;
+      onChange(on);
     });
-    // Set from outside (a machine's keyboard profile) without calling back.
-    item.set = (v) => {
-      on = v;
-      item.setAttribute('aria-checked', String(on));
-    };
-    return item;
   }
   const pcItem = toggleItem('PC keyboard', 'Ctrl → ⌘, Super → ⌃', pcKeyboard, onPcKeyboard);
   const ctrlItem = toggleItem('Ctrl as ⌘', '⌃⇥ ⌃Space ⌃H ⌃⇧3–5', ctrlAsCmd, onCtrlAsCmd);
-
-  let swapOn = swapCmdOption;
-  const swapItem = menuItem('Swap ⌘ and ⌥', 'see note', {
-    checked: swapOn,
-    onSelect: () => {
-      swapOn = !swapOn;
-      swapItem.setAttribute('aria-checked', String(swapOn));
-      onSwapCmdOption(swapOn);
-    },
-  });
-  swapItem.set = (v) => {
-    swapOn = v;
-    swapItem.setAttribute('aria-checked', String(swapOn));
-  };
+  const swapItem = toggleItem('Swap ⌘ and ⌥', 'see note', swapCmdOption, onSwapCmdOption);
   swapItem.title = 'Pair with iPad Settings › General › Keyboard › Hardware Keyboard › Modifier Keys: Command → Option, Option → Command. Lets ⌘Tab, ⌘Space and ⌘H reach the Mac.';
-  const note = document.createElement('p');
-  note.className = 'note';
-  note.textContent = 'iPadOS keeps ⌘Tab, ⌘Space, ⌘H and ⌘⇧3–5. “Ctrl as ⌘” sends those combos when you press Ctrl instead. Alternatively swap Command and Option in iPad Settings › Keyboard › Hardware Keyboard › Modifier Keys and turn on “Swap ⌘ and ⌥”.';
-  const divider = document.createElement('hr');
+  const note = menuNote('iPadOS keeps ⌘Tab, ⌘Space, ⌘H and ⌘⇧3–5. “Ctrl as ⌘” sends those combos when you press Ctrl instead. Alternatively swap Command and Option in iPad Settings › Keyboard › Hardware Keyboard › Modifier Keys and turn on “Swap ⌘ and ⌥”.');
 
-  const shortcutItem = (sc) =>
-    menuItem(sc.label, sc.keysLabel, {
-      onSelect: () => {
-        setMenuOpen('shortcuts', false);
-        onShortcut(sc);
-      },
-    });
+  const shortcutItem = (sc) => menuItem(sc.label, sc.keysLabel, () => onShortcut(sc));
   // Your own shortcuts: recorded from the next combo pressed, kept in localStorage.
   let custom = parseCustom(storageGet(CUSTOM_KEY));
   let recording = false;
@@ -254,24 +380,17 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
     storageSet(CUSTOM_KEY, serializeCustom(custom));
     renderShortcuts();
   }
-  function customRow(sc, i) {
-    const row = document.createElement('div');
-    row.style.cssText = 'display:flex;align-items:center;gap:2px';
-    const item = shortcutItem(sc);
-    item.style.flex = '1';
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.textContent = '×';
-    remove.title = `Remove ${sc.label}`;
-    remove.setAttribute('aria-label', `Remove ${sc.label}`);
-    remove.style.cssText = 'width:auto;flex:none;padding:10px 12px;color:var(--text-dim)';
-    remove.addEventListener('click', (e) => {
-      e.stopPropagation();
+  function removeMenu() {
+    const sub = document.createElement('ui-menu-sub');
+    const trigger = itemText(document.createElement('ui-menu-sub-trigger'), 'Remove a shortcut', '›');
+    const content = document.createElement('ui-menu-sub-content');
+    content.className = 'panel glass';
+    content.append(...custom.map((sc, i) => menuItem(sc.label, sc.keysLabel, () => {
       custom = custom.filter((_, j) => j !== i);
       saveCustom();
-    });
-    row.append(item, remove);
-    return row;
+    })));
+    sub.append(trigger, content);
+    return sub;
   }
   function addShortcut() {
     if (recording) return;
@@ -302,10 +421,9 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
   // A bar of shortcut buttons along the bottom, for touch screens without a keyboard.
   const BAR_KEY = 'glass.shortcutBar';
   let barOn = storageGet(BAR_KEY) === '1';
-  const bar = document.createElement('div');
+  const bar = document.createElement('ui-toolbar');
   bar.id = 'shortcut-bar';
   bar.className = 'glass hidden';
-  bar.setAttribute('role', 'toolbar');
   bar.setAttribute('aria-label', 'Shortcut bar');
   document.body.append(bar);
   const barItem = toggleItem('Shortcut bar', 'buttons along the bottom', barOn, (on) => {
@@ -316,73 +434,68 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
   function renderBar() {
     bar.classList.toggle('hidden', !barOn || $('btn-shortcuts').classList.contains('hidden'));
     bar.replaceChildren(...[...shortcuts, ...custom].map((sc) => {
+      const wrap = document.createElement('ui-toolbar-button');
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = sc.keysLabel;
       b.title = sc.label;
+      b.setAttribute('aria-label', sc.label);
       b.addEventListener('pointerdown', (e) => e.preventDefault()); // keep keyboard focus
       b.addEventListener('click', (e) => { e.preventDefault(); onShortcut(sc); });
-      return b;
+      wrap.append(b);
+      return wrap;
     }));
   }
   function renderShortcuts() {
     renderBar();
-    const add = menuItem(recording ? 'Press a shortcut…' : 'Add shortcut…', recording ? 'Esc to cancel' : '', { onSelect: addShortcut });
-    menus.shortcuts.panel.replaceChildren(
+    const add = menuItem(recording ? 'Press a shortcut…' : 'Add shortcut…', recording ? 'Esc to cancel' : '', addShortcut, { close: false });
+    fillMenu(menus.shortcuts.panel, [
       pcItem,
       ctrlItem,
       swapItem,
       note,
       barItem,
-      divider,
+      menuSeparator(),
       ...shortcuts.map(shortcutItem),
-      ...custom.map(customRow),
+      ...custom.map(shortcutItem),
       add,
-    );
+      ...(custom.length ? [removeMenu()] : []),
+    ]);
   }
   renderShortcuts();
 
   /** `current` is the id ("host" or "host:port") of the machine this session is on. */
   function renderMachines(machines, current, groups = []) {
     if (!machines) {
-      menus.machines.panel.replaceChildren(menuItem('Looking for machines…', '', { onSelect: () => {} }));
+      fillMenu(menus.machines.panel, [menuItem('Looking for machines…', '', null, { disabled: true })]);
       return;
     }
     // An offline machine whose network address Glass has seen can be woken up (Wake-on-LAN).
     const wakeable = (m) => !m.online && m.macs?.length > 0;
     const status = (m) => (m.id === current ? 'connected' : wakeable(m) ? 'offline · wake' : !m.online ? 'offline' : !m.glass ? 'Glass not running' : m.os);
-    const items = machines.map((m) => {
-      const item = menuItem(m.name, status(m), {
-        checked: m.id === current,
-        onSelect: () => {
-          setMenuOpen('machines', false);
-          if (wakeable(m)) onWakeMachine(m);
-          else if (m.id !== current) onSelectMachine(m);
-        },
-      });
-      item.disabled = m.id !== current && !wakeable(m) && (!m.online || !m.glass);
-      return item;
-    });
-    if (!items.length) items.push(menuItem('No machines found', 'listed with Tailscale', { onSelect: () => {} }));
+    const choose = (id) => {
+      const m = machines.find((x) => x.id === id);
+      if (!m) return;
+      if (wakeable(m)) onWakeMachine(m);
+      else if (m.id !== current) onSelectMachine(m);
+    };
+    const entry = (m) => ({ value: m.id, label: m.name, meta: status(m), disabled: m.id !== current && !wakeable(m) && (!m.online || !m.glass) });
+    if (!machines.length) {
+      fillMenu(menus.machines.panel, [menuItem('No machines found', 'listed with Tailscale', null, { disabled: true })]);
+      return;
+    }
     // Groups from the console's address book, as headings; the rest after them.
     const groupOf = (m) => groups.find((g) => g.machines.includes(m.dns?.toLowerCase()))?.name;
     if (groups.length && machines.some(groupOf)) {
-      const heading = (text) => {
-        const p = document.createElement('p');
-        p.className = 'note';
-        p.textContent = text;
-        return p;
-      };
       const out = [];
-      for (const g of [...groups.map((g) => g.name), undefined]) {
-        const members = machines.map((m, i) => [m, items[i]]).filter(([m]) => groupOf(m) === g);
-        if (!members.length) continue;
-        out.push(heading(g ?? 'Other'), ...members.map(([, item]) => item));
-      }
-      menus.machines.panel.replaceChildren(...out);
+      [...groups.map((g) => g.name), undefined].forEach((g, i) => {
+        const members = machines.filter((m) => groupOf(m) === g);
+        if (members.length) out.push(radioGroup(`machines-${i}`, members.some((m) => m.id === current) ? current : null, members.map(entry), choose, g ?? 'Other'));
+      });
+      fillMenu(menus.machines.panel, out);
       return;
     }
-    menus.machines.panel.replaceChildren(...items);
+    fillMenu(menus.machines.panel, [radioGroup('machines', current, machines.map(entry), choose)]);
   }
 
   /** `streamed` lists the display ids currently shown, in stream order. */
@@ -390,97 +503,62 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
     const all = streamed.length > 1;
     const names = positionNames(displays);
     const ordered = [...displays].sort((a, b) => a.x - b.x || a.y - b.y);
-    const items = ordered.map((d) =>
-      menuItem(names.get(d.id), `${d.width}×${d.height}${d.main ? ' · main' : ''}`, {
-        checked: !all && streamed[0] === d.id,
-        onSelect: () => {
-          setMenuOpen('displays', false);
-          if (all || streamed[0] !== d.id) onSelectDisplay(d.id);
-        },
-      }),
-    );
-    if (displays.length > 1) {
-      items.push(
-        menuItem('All displays', `${displays.length} side by side`, {
-          checked: all,
-          onSelect: () => {
-            setMenuOpen('displays', false);
-            if (!all) onSelectDisplay('all');
-          },
-        }),
-      );
-    }
+    const shown = ordered.map((d) => ({ value: d.id, label: names.get(d.id), meta: `${d.width}×${d.height}${d.main ? ' · main' : ''}` }));
+    if (displays.length > 1) shown.push({ value: 'all', label: 'All displays', meta: `${displays.length} side by side` });
+    const current = all ? 'all' : displays.some((d) => d.id === streamed[0]) ? streamed[0] : null;
+    const items = [radioGroup('display', current, shown, (id) => {
+      if (id === 'all' ? !all : all || streamed[0] !== id) onSelectDisplay(id);
+    })];
     // This screen as one more display of the Mac's, beside its main one.
     if (extendAvailable) {
       items.push(
-        document.createElement('hr'),
-        menuItem('Use as a second display', extended ? 'on' : 'extends the desktop', {
-          checked: extended,
-          onSelect: () => { setMenuOpen('displays', false); onExtend(!extended); },
-        }),
+        menuSeparator(),
+        checkItem('Use as a second display', extended ? 'on' : 'extends the desktop', extended, (on) => onExtend(on), { close: true }),
       );
     }
     // Resolution: sized to this screen (sharper and faster), or the Mac's full size.
     const native = displays.find((d) => d.id === streamed[0]) ?? displays[0];
+    const pickResolution = (mode) => { if (mode !== resolutionMode) onResolution?.(mode); };
     items.push(
-      document.createElement('hr'),
-      menuItem('Auto', 'sized to this screen', {
-        checked: resolutionMode === 'auto',
-        onSelect: () => { setMenuOpen('displays', false); onResolution?.('auto'); },
-      }),
-      menuItem(hostOs === 'macos' ? 'This Mac' : 'Full size', native ? `${native.width}×${native.height}` : 'full resolution', {
-        checked: resolutionMode === 'native',
-        onSelect: () => { setMenuOpen('displays', false); onResolution?.('native'); },
-      }),
+      menuSeparator(),
+      radioGroup('resolution', ['auto', 'native'].includes(resolutionMode) ? resolutionMode : null, [
+        { value: 'auto', label: 'Auto', meta: 'sized to this screen' },
+        { value: 'native', label: hostOs === 'macos' ? 'This Mac' : 'Full size', meta: native ? `${native.width}×${native.height}` : 'full resolution' },
+      ], pickResolution),
     );
     // Sharp text: full size, fewer but finer frames (and 4:2:2 colour where it can).
     if (sharpAvailable) {
       items.push(
-        document.createElement('hr'),
-        menuItem('Sharp text', sharpMode === 'off' ? 'for reading' : sharpMode === '4:2:2' ? 'on · 4:2:2' : 'on', {
-          checked: sharpOn,
-          onSelect: () => { setMenuOpen('displays', false); onSharp?.(!sharpOn); },
-        }),
+        menuSeparator(),
+        checkItem('Sharp text', sharpMode === 'off' ? 'for reading' : sharpMode === '4:2:2' ? 'on · 4:2:2' : 'on', sharpOn, (on) => onSharp?.(on), { close: true }),
       );
     }
     // Fit this device: the Mac's desktop in this screen's shape, no black bars.
     const fits = canFit ? fitSizes() : [];
     if (fits.length) {
-      const heading = document.createElement('p');
-      heading.className = 'note';
-      heading.textContent = `Fit this ${deviceName()} · changes the Mac's display shape while you're connected`;
-      items.push(document.createElement('hr'), heading);
-      for (const [w, h] of fits) {
-        const mode = `fit:${w}x${h}`;
-        items.push(menuItem(`${w}×${h}`, '', {
-          checked: resolutionMode === mode,
-          onSelect: () => { setMenuOpen('displays', false); onResolution?.(mode); },
-        }));
-      }
+      const modes = fits.map(([w, h]) => ({ value: `fit:${w}x${h}`, label: `${w}×${h}` }));
+      items.push(
+        menuSeparator(),
+        radioGroup('fit', modes.some((m) => m.value === resolutionMode) ? resolutionMode : null, modes, pickResolution,
+          `Fit this ${deviceName()} · changes the Mac's display shape while you're connected`),
+      );
     }
     // Apps: stream one window on its own.
     if (windowsAvailable) {
-      const heading = document.createElement('p');
-      heading.className = 'note';
-      heading.textContent = 'Apps · show one window on its own';
-      items.push(document.createElement('hr'), heading);
-      if (!windowList) items.push(menuItem('Looking for windows…', '', { onSelect: () => {} }));
-      else if (!windowList.length) items.push(menuItem('No windows', '', { onSelect: () => {} }));
-      for (const w of windowList ?? []) {
-        const meta = w.title && w.title !== w.app ? w.title : `${w.width}×${w.height}`;
-        const item = menuItem(w.app, meta.length > 32 ? `${meta.slice(0, 31)}…` : meta, {
-          checked: streamed.length === 1 && streamed[0] === w.id,
-          onSelect: () => {
-            setMenuOpen('displays', false);
-            if (streamed[0] !== w.id) onSelectWindow?.(w.id);
-          },
+      items.push(menuSeparator());
+      if (!windowList?.length) {
+        items.push(menuHeading('Apps · show one window on its own'), menuItem(windowList ? 'No windows' : 'Looking for windows…', '', null, { disabled: true }));
+      } else {
+        const windows = windowList.map((w) => {
+          const meta = w.title && w.title !== w.app ? w.title : `${w.width}×${w.height}`;
+          return { value: w.id, label: w.app, meta: meta.length > 32 ? `${meta.slice(0, 31)}…` : meta, title: `${w.app} — ${w.title}` };
         });
-        item.title = `${w.app} — ${w.title}`;
-        items.push(item);
+        const currentWindow = streamed.length === 1 && windowList.some((w) => w.id === streamed[0]) ? streamed[0] : null;
+        items.push(radioGroup('window', currentWindow, windows, (id) => { if (streamed[0] !== id) onSelectWindow?.(id); }, 'Apps · show one window on its own'));
       }
     }
     lastDisplays = [displays, streamed];
-    menus.displays.panel.replaceChildren(...items);
+    fillMenu(menus.displays.panel, items);
   }
   let resolutionMode = resolution;
   let lastDisplays;
@@ -494,72 +572,42 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
   let hostOs;
   let canInput = true;
   function renderMore() {
-    const items = [
-      menuItem('Stats', 'Ctrl+Shift+H', {
-        checked: statsOn,
-        onSelect: () => { setMenuOpen('more', false); onToggleStats?.(); },
-      }),
-    ];
+    const items = [checkItem('Stats', 'Ctrl+Shift+H', statsOn, () => onToggleStats?.(), { close: true, kbd: true })];
     // Ctrl+Alt+Del: any input-capable viewer of a Windows host (needs the secure-desktop service).
     if (hostOs === 'windows' && canInput) {
-      items.push(menuItem('Send Ctrl+Alt+Del', 'secure attention', {
-        onSelect: () => { setMenuOpen('more', false); onSas?.(); },
-      }));
+      items.push(menuItem('Send Ctrl+Alt+Del', 'secure attention', () => onSas?.()));
     }
     // Another screen shows the computer (a car, a TV); this one is its trackpad and keyboard.
     if (padAvailable) {
-      items.push(menuItem('Keyboard and mouse mode', 'the picture is paused here', {
-        checked: padActive,
-        onSelect: () => { setMenuOpen('more', false); onPad(!padActive); },
-      }));
+      items.push(checkItem('Trackpad and keyboard only', 'Pauses the picture here, for when another screen shows it', padActive, (on) => onPad(on), { close: true }));
     }
     if (autoKeyboard && canInput) {
-      items.push(menuItem('Keyboard for text fields', 'opens when one gets focus', {
-        checked: autoKeyboard.on(),
-        onSelect: () => { setMenuOpen('more', false); autoKeyboard.set(!autoKeyboard.on()); },
+      items.push(checkItem('Keyboard for text fields', 'Opens when a field on the computer gets focus', autoKeyboard.on(), (on, el) => {
+        autoKeyboard.set(on);
+        el.checked = on;
       }));
     }
     if (!isOwner) {
-      menus.more.panel.replaceChildren(...items);
+      fillMenu(menus.more.panel, items);
       return;
     }
-    items.push(document.createElement('hr'));
+    items.push(menuSeparator(), menuHeading('Computer'));
     if (privacyAvailable) {
-      const note = document.createElement('p');
-      note.className = 'note';
-      note.textContent = "Blanks the computer's own screen and ignores its keyboard and mouse while you're connected.";
-      items.push(
-        menuItem('Privacy screen', privacyOn ? 'on' : 'off', {
-          checked: privacyOn,
-          onSelect: () => { setMenuOpen('more', false); onPrivacy?.(!privacyOn); },
-        }),
-        note,
-        document.createElement('hr'),
-      );
+      items.push(checkItem('Privacy screen', "Blanks its screen and ignores its keyboard and mouse while you're connected", privacyOn, (on) => onPrivacy?.(on), { close: true }));
+    }
+    if (consoleUrl) {
+      items.push(menuItem('Console', 'Links, people and settings', () => open(consoleUrl, '_blank', 'noopener')));
     }
     const restart = (label, meta, glass, question) =>
-      menuItem(label, meta, {
-        onSelect: () => {
-          setMenuOpen('more', false);
-          if (confirm(question)) onRestart?.(glass);
-        },
-      });
+      menuItem(label, meta, async () => {
+        if (await confirm({ title: question, confirmLabel: 'Restart', cancelLabel: 'Cancel' })) onRestart?.(glass);
+      }, { danger: !glass });
     items.push(
-      restart('Restart Glass', 'reconnects in seconds', true, "Restart Glass on this computer? You'll reconnect in a few seconds."),
-      restart('Restart computer', 'reconnects after login', false, "Restart this computer? Open apps are asked to quit. Glass reconnects once it's back and someone is logged in."),
+      menuSeparator(),
+      restart('Restart Glass', 'Reconnects in seconds', true, "Restart Glass on this computer? You'll reconnect in a few seconds."),
+      restart('Restart computer', 'Reconnects after someone logs in', false, "Restart this computer? Open apps are asked to quit. Glass reconnects once it's back and someone is logged in."),
     );
-    if (consoleUrl) {
-      items.push(
-        document.createElement('hr'),
-        menuItem('Console', 'links, people, settings', {
-          onSelect: () => {
-            setMenuOpen('more', false);
-            open(consoleUrl, '_blank', 'noopener');
-          },
-        }),
-      );
-    }
-    menus.more.panel.replaceChildren(...items);
+    fillMenu(menus.more.panel, items);
   }
   let padAvailable = false; // a touch screen: it can be just a trackpad and keyboard
   let padActive = false;
@@ -586,56 +634,41 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
   const svg = (paths, cls) =>
     `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 
+  $('toasts').renderToast = (item, el) => {
+    const { icon, progress } = item.data ?? {};
+    const slot = el.querySelector('.icon-slot');
+    const name = icon ?? (item.type === 'error' ? 'error' : 'info');
+    if (slot.dataset.icon !== name) {
+      slot.dataset.icon = name;
+      slot.innerHTML = svg(ICONS[name], 'icon');
+    }
+    const bar = el.querySelector('progress');
+    bar.hidden = progress === undefined;
+    // null: indeterminate (no total known).
+    if (progress == null) bar.removeAttribute('value');
+    else bar.value = progress;
+  };
+
   function toast({ text, kind, icon, action, timeout = 4000, progress }) {
-    const el = document.createElement('div');
-    el.className = `toast glass${kind === 'error' ? ' error' : ''}`;
-    el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
-    el.insertAdjacentHTML('afterbegin', svg(ICONS[icon ?? (kind === 'error' ? 'error' : 'info')], 'icon'));
-    const label = document.createElement('span');
-    label.className = 'text';
-    label.textContent = text;
-    label.title = text;
-    el.append(label);
-    let bar;
-    if (progress !== undefined) {
-      bar = document.createElement('progress');
-      bar.max = 1;
-      // null: indeterminate (no total known).
-      if (progress !== null) bar.value = progress;
-      el.append(bar);
-    }
+    const data = { icon, progress };
+    const id = toaster({
+      title: text,
+      type: kind === 'error' ? 'error' : 'default',
+      duration: timeout || Infinity,
+      data,
+      action: action && { label: action.label, onAction: () => { action.run(); } },
+    });
     let timer;
-    const remove = () => {
-      clearTimeout(timer);
-      el.classList.add('leaving');
-      setTimeout(() => el.remove(), 180);
-    };
-    if (action) {
-      const b = document.createElement('button');
-      b.className = 'action';
-      b.textContent = action.label;
-      b.addEventListener('click', () => { action.run(); remove(); });
-      el.append(b);
-    }
-    const close = document.createElement('button');
-    close.className = 'close';
-    close.setAttribute('aria-label', 'Dismiss');
-    close.innerHTML = svg('<path d="M6 6l12 12M18 6 6 18"/>', '');
-    close.addEventListener('click', remove);
-    el.append(close);
-    toasts.append(el);
-    const api = {
+    return {
       update({ text: t, progress: p }) {
-        if (t !== undefined) label.textContent = label.title = t;
-        if (bar && p != null) bar.value = p;
+        if (p != null) data.progress = p;
+        toaster.update(id, { ...(t !== undefined && { title: t }), data: { ...data } });
       },
       dismiss(after = 0) {
         clearTimeout(timer);
-        timer = setTimeout(remove, after);
+        timer = setTimeout(() => toaster.dismiss(id), after);
       },
     };
-    if (timeout) api.dismiss(timeout);
-    return api;
   }
 
   auth.querySelector('form').addEventListener('submit', (e) => {
@@ -666,7 +699,7 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
     /** Guests (signed in with a magic link) can't switch machines. */
     setGuest(guest) {
       $('btn-machines').classList.toggle('hidden', guest);
-      if (guest) setMenuOpen('machines', false);
+      if (guest) closeMenu('machines');
     },
     /** What this session may do: a link can be view only, or without files. */
     setPerms({ input = true, files = true } = {}) {
@@ -733,24 +766,15 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
     },
     /** Shows this machine's keyboard remaps in the menu. */
     setKeyboardProfile({ pc, ctrlAsCmd, swap }) {
-      pcItem.set(pc);
-      ctrlItem.set(ctrlAsCmd);
-      swapItem.set(swap);
+      pcItem.checked = pc;
+      ctrlItem.checked = ctrlAsCmd;
+      swapItem.checked = swap;
     },
     /** Ports the host forwards (owner, tailnet): each opens in a new tab at `urlFor(port)`. */
     setPorts(ports, urlFor) {
       $('btn-ports').classList.toggle('hidden', !ports.length);
-      if (!ports.length) setMenuOpen('ports', false);
-      menus.ports.panel.replaceChildren(
-        ...ports.map((port) =>
-          menuItem(`localhost:${port}`, 'Open', {
-            onSelect: () => {
-              setMenuOpen('ports', false);
-              window.open(urlFor(port), '_blank', 'noopener');
-            },
-          }),
-        ),
-      );
+      if (!ports.length) closeMenu('ports');
+      fillMenu(menus.ports.panel, ports.map((port) => menuItem(`localhost:${port}`, 'Open', () => window.open(urlFor(port), '_blank', 'noopener'))));
     },
     setAudioAvailable(available) {
       $('btn-audio').classList.toggle('hidden', !available);
@@ -762,7 +786,7 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
       $('btn-mic').classList.toggle('hidden', !available);
     },
     setMicOn(on) {
-      $('btn-mic').setAttribute('aria-pressed', String(on));
+      setPressed($('btn-mic'), on);
     },
     /** Trackpad mode: offered on touch screens, and whether it's on. */
     setPad({ available, on }) {
@@ -772,20 +796,16 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
     },
     setTrackpad({ available, on }) {
       if (available !== undefined) $('btn-trackpad').classList.toggle('hidden', !available);
-      if (on !== undefined) $('btn-trackpad').setAttribute('aria-pressed', String(on));
+      if (on !== undefined) setPressed($('btn-trackpad'), on);
     },
-    menuItem,
-    closeMenus() {
-      for (const name of Object.keys(menus)) setMenuOpen(name, false);
-    },
+    closeMenus,
     openMenu(name) {
       setToolbarHidden(false);
-      for (const other of Object.keys(menus)) setMenuOpen(other, other === name);
-      if (name === 'machines') onOpenMachines();
-      if (name === 'device') onOpenDevice();
+      closeMenus();
+      menus[name].menu.api.open();
     },
     setDeviceItems(items) {
-      menus.device.panel.replaceChildren(...items);
+      fillMenu(menus.device.panel, items);
     },
     /** A dot on the device button: something there wants a look (notifications are off). */
     setDeviceHint(on) {

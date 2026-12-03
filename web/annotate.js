@@ -6,6 +6,9 @@
 // The overlay sits above the screens: in draw mode it takes the pointer, so nothing
 // reaches the remote; otherwise it lets every event through.
 
+import './vendor/ui-sdk/web/toolbar.js';
+import './vendor/ui-sdk/web/toggle.js';
+
 export const COLORS = ['#ff453a', '#ffd60a', '#32d74b', '#0a84ff', '#ffffff'];
 const LINE_WIDTH = 4;
 const FADE_AFTER_MS = 6000;
@@ -21,37 +24,46 @@ export function createAnnotator({ screens, send }) {
   screens.after(overlay);
   const ctx = overlay.getContext('2d');
 
-  const palette = document.createElement('div');
+  const palette = document.createElement('ui-toolbar');
   palette.id = 'draw-palette';
   palette.className = 'glass hidden';
-  palette.setAttribute('role', 'toolbar');
   palette.setAttribute('aria-label', 'Pen');
   let color = COLORS[0];
+  const swatches = document.createElement('ui-toggle-group');
+  swatches.setAttribute('aria-label', 'Pen colour');
+  swatches.setAttribute('deselectable', 'false');
   for (const c of COLORS) {
+    const toggle = document.createElement('ui-toggle');
+    toggle.setAttribute('value', c);
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'swatch';
     b.style.setProperty('--swatch', c);
     b.setAttribute('aria-label', `Pen colour ${c}`);
-    b.setAttribute('aria-pressed', String(c === color));
-    b.addEventListener('click', () => {
-      color = c;
-      for (const other of palette.querySelectorAll('.swatch')) other.setAttribute('aria-pressed', String(other === b));
-    });
-    palette.append(b);
+    toggle.append(b);
+    swatches.append(toggle);
   }
-  const clearButton = document.createElement('button');
-  clearButton.type = 'button';
-  clearButton.textContent = 'Clear';
-  clearButton.addEventListener('click', () => {
-    clearFrom(session);
-    send({ t: 'annotateClear' });
+  swatches.value = [color];
+  swatches.addEventListener('valuechange', (e) => {
+    color = e.detail.value[0] ?? color;
   });
-  const doneButton = document.createElement('button');
-  doneButton.type = 'button';
-  doneButton.textContent = 'Done';
-  doneButton.addEventListener('click', () => setEnabled(false));
-  palette.append(clearButton, doneButton);
+  const action = (text, fn) => {
+    const wrap = document.createElement('ui-toolbar-button');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = text;
+    b.addEventListener('click', fn);
+    wrap.append(b);
+    return wrap;
+  };
+  palette.append(
+    swatches,
+    action('Clear', () => {
+      clearFrom(session);
+      send({ t: 'annotateClear' });
+    }),
+    action('Done', () => setEnabled(false)),
+  );
   document.body.append(palette);
 
   let enabled = false;

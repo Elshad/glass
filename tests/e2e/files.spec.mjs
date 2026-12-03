@@ -4,7 +4,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, existsSync, writeFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Host, expectVideo, test, expect, toolbarClick } from './harness.mjs';
+import { Host, answerConfirm, expectVideo, test, expect, toolbarClick } from './harness.mjs';
 
 const it = test.extend({
   home: async ({}, use) => {
@@ -67,9 +67,9 @@ it('browses, uploads into a folder, downloads, renames, makes a folder and trash
   await page.keyboard.press('Enter');
   await expect(item(page, 'Receipts')).toBeVisible();
 
-  page.once('dialog', (d) => d.accept());
   await item(page, 'final.csv').click();
   await page.locator('#files .trash').click();
+  await answerConfirm(page, true);
   await expect(item(page, 'final.csv')).toHaveCount(0);
   expect(readdirSync(join(home, '.Trash'))).toContain('final.csv');
 

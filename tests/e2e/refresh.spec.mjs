@@ -36,7 +36,7 @@ it('a 120 Hz screen gets more frames, until a 60 Hz viewer joins or it opts out'
 
   // The menu says so, and turning it off goes back to 60.
   await toolbarClick(fast, 'btn-device');
-  const item = fast.locator('#device-panel button', { hasText: 'Smooth motion' });
+  const item = fast.locator('#device-panel [role^="menuitem"]', { hasText: 'Smooth motion' });
   await expect(item).toContainText('120 Hz');
   await item.click();
   await expect.poll(() => fps(fast), { timeout: 20_000 }).toBeLessThan(66);

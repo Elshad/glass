@@ -1,6 +1,8 @@
 // A shell on the host (owner only), in a panel over the remote screen. xterm.js loads the
 // first time it's opened. Bytes travel base64 over the control stream ({t: 'term', op}).
 
+import { onPress, setPressed } from './ui.js';
+
 const $ = (id) => document.getElementById(id);
 
 function toBase64(bytes) {
@@ -90,7 +92,7 @@ export function createTerminal({ control, log = () => {}, toast = () => {} }) {
 
   async function open() {
     panel.classList.remove('hidden');
-    button.setAttribute('aria-pressed', 'true');
+    setPressed(button, true);
     try {
       await load();
     } catch (e) {
@@ -108,7 +110,7 @@ export function createTerminal({ control, log = () => {}, toast = () => {} }) {
 
   function close() {
     panel.classList.add('hidden');
-    button.setAttribute('aria-pressed', 'false');
+    setPressed(button, false);
     term?.blur();
   }
 
@@ -131,16 +133,15 @@ export function createTerminal({ control, log = () => {}, toast = () => {} }) {
   }
   function setFull(on) {
     panel.classList.toggle('full', on);
-    fullButton.setAttribute('aria-pressed', String(on));
+    setPressed(fullButton, on);
     fullButton.textContent = on ? 'Exit full screen' : 'Full screen';
     store(FULL_KEY, on ? '1' : '0');
   }
   const savedHeight = Number(stored(HEIGHT_KEY));
   if (savedHeight) setHeight(savedHeight);
   setFull(stored(FULL_KEY) === '1');
-  fullButton.addEventListener('click', (e) => {
-    e.preventDefault();
-    setFull(!panel.classList.contains('full'));
+  onPress(fullButton, (on) => {
+    setFull(on);
     term?.focus();
   });
   panel.querySelector('header').addEventListener('dblclick', (e) => {

@@ -245,7 +245,7 @@
       </div>
       <div class="command lg-glass-surface" data-lg-preset="control" data-copy="mkdir -p ~/.claude/skills/glass && curl -fsSL https://glassdesk.dev/skill.md -o ~/.claude/skills/glass/SKILL.md">
         <code><span class="prompt" aria-hidden="true">$</span> mkdir -p ~/.claude/skills/glass &amp;&amp; curl -fsSL https://glassdesk.dev/skill.md -o ~/.claude/skills/glass/SKILL.md</code>
-        <button type="button" class="copy">Copy</button>
+        <ui-button><button type="button" class="copy">Copy</button></ui-button>
       </div>
     </section>
 
@@ -255,13 +255,17 @@
         <p>Bugs, ideas, what you'd use it for. It goes straight to the people building Glass. You can also run <code>glass feedback "…"</code> or open a <a href="https://github.com/Ntarasiuk/glass/issues">GitHub issue</a>.</p>
       </div>
       <form id="feedback-form">
-        <label for="fb-message">Your feedback</label>
-        <textarea id="fb-message" name="message" required maxlength="4000" placeholder="What's working, what isn't, what you'd love…"></textarea>
-        <label for="fb-email">Email <span>(optional, if you'd like a reply)</span></label>
-        <div class="row">
-          <input id="fb-email" name="email" type="email" maxlength="200" placeholder="you@example.com" autocomplete="email">
-          <button type="submit">Send</button>
-        </div>
+        <ui-field>
+          <ui-field-label>Your feedback</ui-field-label>
+          <ui-textarea><textarea name="message" required maxlength="4000" placeholder="What's working, what isn't, what you'd love…"></textarea></ui-textarea>
+        </ui-field>
+        <ui-field>
+          <ui-field-label>Email <span>(optional, if you'd like a reply)</span></ui-field-label>
+          <div class="row">
+            <ui-input><input name="email" type="email" maxlength="200" placeholder="you@example.com" autocomplete="email"></ui-input>
+            <ui-button><button type="submit">Send</button></ui-button>
+          </div>
+        </ui-field>
         <p class="form-status" id="fb-status" role="status"></p>
       </form>
     </section>

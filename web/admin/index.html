@@ -5,32 +5,51 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <link rel="icon" href="../icon.svg">
   <title>Glass console</title>
+  <link rel="stylesheet" href="../vendor/ui-sdk/web.css">
+  <script type="module" src="../vendor/ui-sdk/web.js"></script>
   <style>
+    @layer ui-sdk;
     :root {
-      color-scheme: dark;
-      --bg: #0b0c0e;
-      --surface: rgb(22 23 26 / 0.78);
-      --surface-hover: rgb(255 255 255 / 0.08);
-      --border: rgb(255 255 255 / 0.09);
-      --text: #f2f3f5;
-      --text-dim: #a8acb5;
-      --accent: #5cb2ff;
-      --accent-ink: #04121f;
-      --good: #6fdc8c;
-      --warn: #f2c14e;
-      --bad: #ff7a7a;
+      color-scheme: light dark;
+      --bg: light-dark(#f4f5f7, #0b0c0e);
+      --glow: light-dark(rgb(10 111 209 / 0.08), rgb(92 178 255 / 0.12));
+      --surface: light-dark(rgb(255 255 255 / 0.8), rgb(22 23 26 / 0.78));
+      --surface-hover: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.08));
+      --border: light-dark(rgb(0 0 0 / 0.09), rgb(255 255 255 / 0.09));
+      --text: light-dark(#16181c, #f2f3f5);
+      --text-dim: light-dark(#5b606a, #a8acb5);
+      --accent: light-dark(#0a6fd1, #5cb2ff);
+      --accent-ink: light-dark(#ffffff, #04121f);
+      --bad: light-dark(#c62828, #ff7a7a);
       --radius: 14px;
       --radius-sm: 9px;
-      --shadow: 0 10px 30px rgb(0 0 0 / 0.45), 0 2px 6px rgb(0 0 0 / 0.35);
+      --shadow: light-dark(0 10px 30px rgb(0 0 0 / 0.08), 0 10px 30px rgb(0 0 0 / 0.45)), light-dark(0 2px 6px rgb(0 0 0 / 0.06), 0 2px 6px rgb(0 0 0 / 0.35));
       --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
       --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+      --ui-background: light-dark(#ffffff, #16171a);
+      --ui-foreground: var(--text);
+      --ui-muted: light-dark(#eceef1, #26282d);
+      --ui-muted-foreground: var(--text-dim);
+      --ui-border: light-dark(#e2e4e8, #2c2e33);
+      --ui-input: light-dark(#8a8f98, #6b7079);
+      --ui-primary: var(--accent);
+      --ui-primary-foreground: var(--accent-ink);
+      --ui-destructive: var(--bad);
+      --ui-ring: var(--accent);
+      --ui-ring-border: var(--accent);
+      --ui-radius: var(--radius-sm);
+      --ui-font-sans: var(--font);
+      --ui-font-mono: var(--mono);
+      --ui-shadow: var(--shadow);
     }
-    html, body { margin: 0; background: radial-gradient(1200px 600px at 80% -10%, rgb(92 178 255 / 0.12), transparent), var(--bg); min-height: 100%; }
+    html, body { margin: 0; background: radial-gradient(1200px 600px at 80% -10%, var(--glow), transparent), var(--bg); min-height: 100%; }
     body { font: 14px/1.45 var(--font); color: var(--text); -webkit-font-smoothing: antialiased; padding: max(20px, env(safe-area-inset-top)) 20px 40px; }
-    main { max-width: 1040px; margin: 0 auto; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+    main { max-width: 1040px; margin: 0 auto; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
     header { max-width: 1040px; margin: 0 auto 18px; display: flex; align-items: baseline; gap: 12px; }
     header h1 { font-size: 22px; letter-spacing: -0.02em; margin: 0; }
     header .meta { color: var(--text-dim); font-size: 13px; }
+    #denied { max-width: 1040px; margin: 0 auto 16px; }
     section {
       background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); border-radius: var(--radius);
       -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4);
@@ -40,35 +59,42 @@
     h2 { font-size: 15px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
     .dim { color: var(--text-dim); font-size: 13px; }
     ul.rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-    ul.rows li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-sm); }
+    ul.rows li { display: flex; align-items: center; gap: 8px 10px; padding: 6px 10px; border-radius: var(--radius-sm); min-height: 32px; }
     ul.rows li:hover { background: var(--surface-hover); }
     ul.rows li .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    @media (max-width: 600px) { ul.rows li { flex-wrap: wrap; } ul.rows li .grow { flex-basis: 100%; } }
     ul.rows li .tag { font-size: 12px; color: var(--text-dim); white-space: nowrap; }
-    h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin: 8px 10px 2px; font-weight: 600; }
-    button, .button {
-      padding: 6px 12px; border: 0; border-radius: var(--radius-sm); background: var(--surface-hover); color: var(--text);
-      font: inherit; font-size: 13px; font-weight: 550; cursor: pointer; text-decoration: none; white-space: nowrap;
-    }
-    button:hover, .button:hover { background: rgb(255 255 255 / 0.13); }
-    button.primary { background: var(--accent); color: var(--accent-ink); font-weight: 650; }
-    button.danger { color: var(--bad); }
-    button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-    input[type=text], input:not([type]), select {
-      padding: 7px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: rgb(0 0 0 / 0.35);
-      color: var(--text); font: inherit; min-width: 0;
-    }
-    label.check { display: inline-flex; gap: 6px; align-items: center; margin-right: 12px; font-size: 13px; }
-    .form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .group-head { display: flex; align-items: center; gap: 6px; margin: 8px 10px 2px; }
+    h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin: 0; font-weight: 600; }
+    .group-head [data-slot="menu-trigger"] { height: 24px; width: 24px; border-color: transparent; background: transparent; color: var(--text-dim); }
+    .group-head [data-slot="menu-trigger"]:hover, .group-head [data-slot="menu-trigger"][data-open] { background: var(--surface-hover); color: var(--text); }
+    .group-head svg { width: 16px; height: 16px; }
+    [data-slot="button"], [data-slot="menu-trigger"], [data-slot$="dialog-close"] { font-weight: 550; }
+    [data-slot="button"]:not([data-variant]) { border-color: transparent; background: var(--surface-hover); }
+    [data-slot="button"]:not([data-variant]):hover:not([data-disabled]) { background: color-mix(in oklab, var(--text) 13%, transparent); }
+    [data-slot="button"][data-variant="destructive"] { border-color: transparent; background: var(--surface-hover); }
+    [data-slot="button"][data-variant="solid"] { font-weight: 650; }
+    a[data-slot="button"] { text-decoration: none; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    [data-slot="select-trigger"] { min-width: 8.5em; }
+    [data-slot="input"] { min-width: 0; }
+    .form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+    .form > ui-input { flex: 1 1 14em; display: flex; }
+    .form > ui-input > input { flex: 1; }
     .made { display: grid; grid-template-columns: 120px 1fr; gap: 12px; align-items: center; }
     .made svg { width: 120px; height: 120px; border-radius: 6px; }
     .made code { font: 12px var(--mono); overflow-wrap: anywhere; -webkit-user-select: all; user-select: all; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    td { padding: 6px 8px; border-top: 1px solid var(--border); vertical-align: top; }
+    td { padding: 6px 8px; border-top: 1px solid var(--border); vertical-align: middle; }
     td.key { font: 12.5px var(--mono); white-space: nowrap; }
-    td input { width: 100%; box-sizing: border-box; }
+    td ui-input { display: flex; }
+    td ui-input > input { flex: 1; width: 100%; box-sizing: border-box; }
     pre.log { margin: 0; max-height: 320px; overflow: auto; font: 12px/1.6 var(--mono); color: var(--text-dim); white-space: pre-wrap; }
     .error { color: var(--bad); font-size: 13px; }
-    #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); padding: 10px 16px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); }
+    :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) { display: grid; gap: 14px; width: min(360px, calc(100vw - 32px)); padding: 18px; border-radius: var(--radius); }
+    :is([data-slot="dialog-title"], [data-slot="alert-dialog-title"]) { font-size: 15px; font-weight: 650; }
+    .stack { display: grid; gap: 14px; }
+    .actions { display: flex; justify-content: flex-end; gap: 8px; }
     .hidden { display: none !important; }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   </style>
@@ -78,7 +104,7 @@
     <h1>Glass console</h1>
     <span class="meta" id="version"></span>
   </header>
-  <p id="denied" class="hidden" style="max-width:1040px;margin:0 auto 16px">This console is for the computer's owner. Open it from the viewer's Computer menu, or from one of your own tailnet devices.</p>
+  <p id="denied" class="hidden">This console is for the computer's owner. Open it from the viewer's Computer menu, or from one of your own tailnet devices.</p>
   <main id="console" class="hidden">
     <section id="people">
       <h2>Connected now</h2>
@@ -89,19 +115,22 @@
     <section id="links">
       <h2>New link</h2>
       <form class="form" id="link-form">
-        <label class="check"><input type="checkbox" name="view_only"> View only</label>
-        <label class="check"><input type="checkbox" name="no_files"> No files</label>
-        <label class="check"><input type="checkbox" name="no_clipboard"> No clipboard</label>
-        <label class="check"><input type="checkbox" name="ask"> Ask first</label>
-        <label class="check"><input type="checkbox" name="passkey"> Passkey</label>
-        <select name="duration" aria-label="Access lasts">
-          <option value="1h">1 hour</option>
-          <option value="24h" selected>24 hours</option>
-          <option value="7d">7 days</option>
-          <option value="30d">30 days</option>
-        </select>
-        <label class="check"><input type="checkbox" name="anywhere"> From anywhere</label>
-        <button class="primary" type="submit">Make link</button>
+        <label><ui-checkbox name="view_only"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> View only</label>
+        <label><ui-checkbox name="no_files"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> No files</label>
+        <label><ui-checkbox name="no_clipboard"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> No clipboard</label>
+        <label><ui-checkbox name="ask"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> Ask first</label>
+        <label><ui-checkbox name="passkey"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> Passkey</label>
+        <ui-select name="duration" default-value="24h">
+          <ui-select-trigger><button aria-label="Access lasts"><ui-select-value></ui-select-value></button></ui-select-trigger>
+          <ui-select-content hidden>
+            <ui-select-item value="1h">1 hour<ui-select-item-indicator></ui-select-item-indicator></ui-select-item>
+            <ui-select-item value="24h">24 hours<ui-select-item-indicator></ui-select-item-indicator></ui-select-item>
+            <ui-select-item value="7d">7 days<ui-select-item-indicator></ui-select-item-indicator></ui-select-item>
+            <ui-select-item value="30d">30 days<ui-select-item-indicator></ui-select-item-indicator></ui-select-item>
+          </ui-select-content>
+        </ui-select>
+        <label><ui-checkbox name="anywhere"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> From anywhere</label>
+        <ui-button><button type="submit" data-variant="solid">Make link</button></ui-button>
       </form>
       <div class="made hidden" id="made"><div id="qr"></div><div><code id="made-url"></code><p class="dim" id="made-summary"></p></div></div>
       <h2>Devices with links</h2>
@@ -112,8 +141,8 @@
       <p class="dim">Your tailnet machines, in your own groups. The groups also show in the viewer's machines menu.</p>
       <div id="machines"></div>
       <form class="form" id="group-form">
-        <input name="name" placeholder="New group" aria-label="New group name" maxlength="40">
-        <button type="submit">Add group</button>
+        <ui-input><input name="name" placeholder="New group" aria-label="New group name" maxlength="40"></ui-input>
+        <ui-button><button type="submit">Add group</button></ui-button>
       </form>
     </section>
     <section id="rules">
@@ -121,11 +150,11 @@
       <p class="dim">What people signing in with single sign-on or a directory get, by email, domain or group.</p>
       <ul class="rows" id="acl"></ul>
       <form class="form" id="acl-form">
-        <input name="match" placeholder="you@example.com, @example.com, group:design" aria-label="Who">
-        <label class="check"><input type="checkbox" name="view_only"> View only</label>
-        <label class="check"><input type="checkbox" name="no_files"> No files</label>
-        <label class="check"><input type="checkbox" name="ask"> Ask first</label>
-        <button type="submit">Add rule</button>
+        <ui-input><input name="match" placeholder="you@example.com, @example.com, group:design" aria-label="Who"></ui-input>
+        <label><ui-checkbox name="view_only"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> View only</label>
+        <label><ui-checkbox name="no_files"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> No files</label>
+        <label><ui-checkbox name="ask"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> Ask first</label>
+        <ui-button><button type="submit">Add rule</button></ui-button>
       </form>
       <p class="error hidden" id="acl-error"></p>
     </section>
@@ -138,7 +167,34 @@
       <pre class="log" id="log"></pre>
     </section>
   </main>
-  <div id="toast" class="hidden" role="status" aria-live="polite"></div>
+  <ui-dialog id="rename">
+    <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+    <ui-dialog-content hidden>
+      <ui-dialog-title>Rename group</ui-dialog-title>
+      <form method="dialog" id="rename-form" class="stack">
+        <ui-field>
+          <ui-field-label>Name</ui-field-label>
+          <ui-input><input name="name" required maxlength="40"></ui-input>
+        </ui-field>
+        <div class="actions">
+          <ui-dialog-close><button type="button">Cancel</button></ui-dialog-close>
+          <ui-button><button type="submit" value="rename" data-variant="solid">Rename</button></ui-button>
+        </div>
+      </form>
+    </ui-dialog-content>
+  </ui-dialog>
+  <ui-alert-dialog id="delete-group">
+    <ui-alert-dialog-backdrop hidden></ui-alert-dialog-backdrop>
+    <ui-alert-dialog-content hidden>
+      <ui-alert-dialog-title></ui-alert-dialog-title>
+      <ui-alert-dialog-description class="dim">Its machines move to Not in a group.</ui-alert-dialog-description>
+      <div class="actions">
+        <ui-alert-dialog-close><button>Cancel</button></ui-alert-dialog-close>
+        <ui-alert-dialog-close value="confirm"><button data-variant="destructive">Delete</button></ui-alert-dialog-close>
+      </div>
+    </ui-alert-dialog-content>
+  </ui-alert-dialog>
+  <ui-overlay-host></ui-overlay-host>
   <script type="module" src="admin.js"></script>
 </body>
 </html>

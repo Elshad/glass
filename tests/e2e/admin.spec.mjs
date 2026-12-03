@@ -31,7 +31,7 @@ test.describe('console', () => {
     await expect(page.locator('#viewers li')).toHaveText(/Chrome on (Mac|Linux)/);
 
     // A view-only link: the guest gets video but no keyboard button.
-    await page.locator('#link-form input[name=view_only]').check();
+    await page.locator('#link-form').getByRole('checkbox', { name: 'View only' }).check();
     await page.locator('#link-form button[type=submit]').click();
     await expect(page.locator('#made-summary')).toContainText('view only');
     await expect(page.locator('#qr svg')).toBeVisible();
@@ -48,19 +48,20 @@ test.describe('console', () => {
     await expect(guest.locator('#auth')).toBeVisible({ timeout: 20_000 });
 
     // A setting changed here is what `glass config` sees.
-    await page.locator('#settings input[data-key="ask-guests"]').check();
+    await page.locator('#settings').getByRole('switch', { name: 'ask-guests' }).check();
     await expect.poll(() => host.cli('config', 'ask-guests').trim()).toBe('on');
 
     // Groups in the address book, which the viewer's machines menu also uses.
     await page.locator('#group-form input[name=name]').fill('Home');
     await page.locator('#group-form button').click();
     await expect(page.locator('#machines h3', { hasText: 'Home' })).toBeVisible();
-    await page.locator('select[aria-label="Group for nas"]').selectOption('Home');
+    await page.getByRole('combobox', { name: 'Group for nas' }).click();
+    await page.getByRole('option', { name: 'Home' }).click();
     await expect.poll(async () => (await (await fetch(`${host.base}/admin/api/groups`, { headers: { authorization: `Bearer ${host.token}` } })).json()).groups)
       .toEqual([{ name: 'Home', machines: ['nas.example.ts.net'] }]);
     // The offline machine with a known address can be woken.
     await page.locator('#machines li', { hasText: 'nas' }).locator('button', { hasText: 'Wake' }).click();
-    await expect(page.locator('#toast')).toContainText('Wake-up sent');
+    await expect(page.locator('ui-overlay-host')).toContainText('Wake-up sent');
     expect((await host.get('/test/records?kind=wake')).records).toContain('02:00:00:00:00:02');
   });
 
@@ -70,7 +71,7 @@ test.describe('console', () => {
     await toolbarClick(page, 'btn-more');
     const [consolePage] = await Promise.all([
       page.context().waitForEvent('page'),
-      page.locator('#more-panel button', { hasText: 'Console' }).click(),
+      page.locator('#more-panel [role^="menuitem"]', { hasText: 'Console' }).click(),
     ]);
     await expect(consolePage).toHaveURL(/\/admin\/$/);
     await expect(consolePage.locator('#console')).toBeVisible();

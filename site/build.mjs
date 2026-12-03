@@ -325,7 +325,7 @@ for (const g of guides) {
 <div class="g-title"><nav class="crumbs" aria-label="Breadcrumb"><a href="/">Glass</a> › <a href="/guides">Guides</a></nav>
 <p class="updated">Updated <time datetime="${modified}">${human(modified)}</time> · by <a href="https://github.com/Ntarasiuk">Nathan Tarasiuk</a>, who makes Glass</p>
 ${h1}
-<div class="command lg-glass-surface g-install" data-lg-preset="control" data-copy="curl -fsSL glassdesk.dev | sh"><code><span class="prompt" aria-hidden="true">$</span> curl -fsSL glassdesk.dev | sh</code><button type="button" class="copy">Copy</button></div>
+<div class="command lg-glass-surface g-install" data-lg-preset="control" data-copy="curl -fsSL glassdesk.dev | sh"><code><span class="prompt" aria-hidden="true">$</span> curl -fsSL glassdesk.dev | sh</code><ui-button><button type="button" class="copy">Copy</button></ui-button></div>
 <p class="hint g-hint">Run it on the Mac or Linux computer you want to reach. Free and <a href="https://github.com/Ntarasiuk/glass">open source</a>.</p></div>
 ${answer}
 </header>
@@ -405,7 +405,7 @@ function writePage(path, { title, description, modified, type, graph, body: cont
     </header>
     <main class="${mainClass}">
 ${content}
-<div class="command lg-glass-surface cta" data-lg-preset="control" data-copy="curl -fsSL glassdesk.dev | sh"><code><span class="prompt" aria-hidden="true">$</span> curl -fsSL glassdesk.dev | sh</code><button type="button" class="copy">Copy</button></div>
+<div class="command lg-glass-surface cta" data-lg-preset="control" data-copy="curl -fsSL glassdesk.dev | sh"><code><span class="prompt" aria-hidden="true">$</span> curl -fsSL glassdesk.dev | sh</code><ui-button><button type="button" class="copy">Copy</button></ui-button></div>
 <p class="hint">Try Glass: run this on the Mac or Linux computer you want to reach. Free and <a href="https://github.com/Ntarasiuk/glass">open source</a>.</p>
     </main>
     ${footer(modified, { wrap: false })}

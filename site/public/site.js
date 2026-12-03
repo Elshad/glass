@@ -2,10 +2,11 @@
 
 import { lens } from '/glassy/lens.js';
 import '/dither.js';
+import '/app/vendor/ui-sdk/web.js';
 
 for (const block of document.querySelectorAll('.command')) {
   const button = block.querySelector('.copy');
-  button.addEventListener('click', async () => {
+  button.closest('ui-button').addEventListener('action', async () => {
     try {
       await navigator.clipboard.writeText(block.dataset.copy);
       button.textContent = 'Copied';
@@ -20,7 +21,7 @@ for (const block of document.querySelectorAll('.command')) {
 
 // Mac/Linux or Windows commands: the switch flips them and remembers the choice.
 for (const button of document.querySelectorAll('.os-switch')) {
-  button.addEventListener('click', () => {
+  button.closest('ui-button').addEventListener('action', () => {
     const win = document.documentElement.classList.toggle('os-win');
     try { localStorage.setItem('glass-os', win ? 'win' : 'unix'); } catch {}
   });
