@@ -24,17 +24,17 @@ test.describe('apps', () => {
     await toolbarClick(page, 'btn-displays');
     const panel = page.locator('#displays-panel');
     await expect(panel).toContainText('Apps');
-    await expect(panel.locator('button', { hasText: 'Notes' })).toContainText('Notes — todo.txt');
-    await expect(panel.locator('button', { hasText: 'Terminal' })).toBeVisible();
-    await panel.locator('button', { hasText: 'Notes' }).click();
+    await expect(panel.locator('[role^="menuitem"]', { hasText: 'Notes' })).toContainText('Notes — todo.txt');
+    await expect(panel.locator('[role^="menuitem"]', { hasText: 'Terminal' })).toBeVisible();
+    await panel.locator('[role^="menuitem"]', { hasText: 'Notes' }).click();
 
     await expect.poll(() => streamsAt(page, '480×320'), { timeout: 15_000 }).toBe(1);
     await expect.poll(() => streamsAt(page, '640×360')).toBe(0);
 
     // The window is checked, and not listed as a display.
     await toolbarClick(page, 'btn-displays');
-    await expect(panel.locator('button[aria-checked="true"]', { hasText: 'Notes' })).toBeVisible();
-    await expect(panel.locator('button', { hasText: /^(Left|Right|All) display/ })).toHaveCount(3);
+    await expect(panel.locator('[role^="menuitem"][aria-checked="true"]', { hasText: 'Notes' })).toBeVisible();
+    await expect(panel.locator('[role^="menuitem"]', { hasText: /^(Left|Right|All) display/ })).toHaveCount(3);
     await page.keyboard.press('Escape');
 
     // Input lands on stream 0, which now carries the window.

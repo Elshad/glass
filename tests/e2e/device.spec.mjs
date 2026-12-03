@@ -57,8 +57,8 @@ test.describe('notifications', () => {
     await expectVideo(owner);
 
     await toolbarClick(owner, 'btn-device');
-    await owner.locator('#device-panel button', { hasText: 'Notifications' }).click();
-    await expect(owner.locator('#device-panel button', { hasText: 'Questions' })).toBeVisible();
+    await owner.locator('#device-panel [role^="menuitem"]', { hasText: 'Notifications' }).click();
+    await expect(owner.locator('#device-panel [role^="menuitem"]', { hasText: 'Questions' })).toBeVisible();
     await expect.poll(() => host.cli('notifications')).toMatch(/Chrome on \w+\s+messages, questions/);
     await expect.poll(() => actionKey(owner)).toBeTruthy();
 
@@ -85,7 +85,7 @@ test.describe('notifications', () => {
 
     // Off again: the host forgets this device.
     if (await owner.locator('#device-panel').isHidden()) await toolbarClick(owner, 'btn-device');
-    await owner.locator('#device-panel button', { hasText: 'Notifications' }).click();
+    await owner.locator('#device-panel [role^="menuitem"]', { hasText: 'Notifications' }).click();
     await expect.poll(() => host.cli('notifications')).toMatch(/No devices/);
   });
 
@@ -104,7 +104,7 @@ test.describe('notifications', () => {
     await page.goto(host.url());
     await expectVideo(page);
     await toolbarClick(page, 'btn-device');
-    await page.locator('#device-panel button', { hasText: 'Notifications' }).click();
+    await page.locator('#device-panel [role^="menuitem"]', { hasText: 'Notifications' }).click();
     await expect(page.locator('.toast', { hasText: 'unknown push service' })).toBeVisible();
     expect(host.cli('notifications')).toMatch(/No devices/);
   });
@@ -203,7 +203,7 @@ test.describe('picture in picture', () => {
     await page.goto(host.url());
     await expectVideo(page);
     await toolbarClick(page, 'btn-device');
-    const item = page.locator('#device-panel button', { hasText: 'Picture in picture' });
+    const item = page.locator('#device-panel [role^="menuitem"]', { hasText: 'Picture in picture' });
     await page.waitForFunction(() => document.querySelector('body > video')?.readyState >= 1);
     await item.click();
     await expect.poll(() => page.evaluate(() => window.pip)).toEqual([{ inTap: true, ready: expect.any(Number), attached: true }]);

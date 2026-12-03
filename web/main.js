@@ -4,7 +4,7 @@
 import { Input, inputEvent } from './proto.js';
 import { attachInput } from './input.js';
 import { attachGamepads } from './gamepad.js';
-import { createUI, positionNames } from './ui.js';
+import { createUI, onPress, positionNames, setPressed } from './ui.js';
 import { log, setLogSink } from './log.js';
 import { MAC_KEYCODES as K } from './keymap.js';
 import { hostIdFor, rtpPictureOverdue, rtpVideoStats, serveRtc } from './rtc.js';
@@ -365,18 +365,12 @@ const gamepads = attachGamepads({
 const drawButton = document.getElementById('btn-draw');
 const recordButton = document.getElementById('btn-record');
 let recording = false;
-annotator.onChange((on) => drawButton.setAttribute('aria-pressed', String(on)));
-drawButton.addEventListener('click', (e) => {
-  e.preventDefault();
-  annotator.toggle();
-});
-recordButton.addEventListener('click', (e) => {
-  e.preventDefault();
-  control({ t: 'record', on: !recording });
-});
+annotator.onChange((on) => setPressed(drawButton, on));
+onPress(drawButton, () => annotator.toggle());
+onPress(recordButton, () => control({ t: 'record', on: !recording }));
 function onRecording({ on, path }) {
   recording = on;
-  recordButton.setAttribute('aria-pressed', String(on));
+  setPressed(recordButton, on);
   recordButton.title = on ? 'Stop recording' : 'Record on the host';
   const where = path?.replace(/^\/(Users|home)\/[^/]+/, '~');
   if (on) ui.toast({ text: 'Recording on the host', timeout: 3000 });
@@ -677,6 +671,11 @@ const machineId = (m) => (m.wt_port && m.wt_port !== config.wtPort ? `${m.dns}:$
 // Remote access: the WebRTC connection lives here (the main thread) and is relayed to the
 // worker over a MessagePort.
 let rtcPort;
+// Opened from your account with no pass yet: a computer that pinned your passkey lets this
+// device in once glassdesk.dev/computers confirms with it, naming this secret's hash.
+const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const sha256b64url = async (text) => b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))));
+const grantSecret = remoteKey ? b64url(crypto.getRandomValues(new Uint8Array(32))) : undefined;
 if (remoteKey) {
   const channel = new MessageChannel();
   const signalUrl = `${location.origin.replace(/^http/, 'ws')}/signal/connect/${remoteId}`;
@@ -707,6 +706,7 @@ worker.postMessage({
   token,
   link,
   pass: savedPass,
+  grant: grantSecret,
   rtcPort,
   device: deviceLabel(),
   // A wide-colour screen: a Display P3 stream is drawn in P3, not clipped to sRGB.
@@ -1023,6 +1023,13 @@ function onControl(msg) {
       hostAnswered();
       showStatus('connecting', 'Waiting to be let in', msg.msg);
       break;
+    case 'accountPasskey': {
+      hostAnswered();
+      showStatus('connecting', 'Confirm with your passkey', 'Your account can open this computer. Confirm in the page that opens, then come back here.');
+      sha256b64url(`glass-open-grant-v1\n${grantSecret}`).then((hash) =>
+        showStatusAction('Confirm with passkey', `/computers#grant=${encodeURIComponent(msg.host)}.${hash}`));
+      break;
+    }
     case 'denied':
       hostAnswered();
       deniedMsg = msg.msg;
@@ -1195,6 +1202,7 @@ function applyBranding({ name, accent }) {
 }
 
 function showStatus(state, title, detail = '') {
+  showStatusAction(null);
   statusEl.dataset.state = state;
   document.getElementById('status-title').textContent = title;
   document.getElementById('status-detail').textContent = detail;
@@ -1203,7 +1211,18 @@ function showStatus(state, title, detail = '') {
 
 function hideStatus() {
   statusEl.classList.add('gone');
+  showStatusAction(null);
 }
+
+/** A link on the status card (`null` takes it away). */
+function showStatusAction(label, href) {
+  const a = document.getElementById('status-action');
+  a.classList.toggle('hidden', !label);
+  if (!label) return;
+  a.textContent = label;
+  a.href = href;
+}
+
 
 /** A picture may take over from the overlay only on a connection that's up and staying. */
 function pictureUp() {

@@ -17,23 +17,24 @@ it('records a shortcut, sends it from the menu, and removes it', async ({ page, 
   await expectVideo(page);
   page.on('dialog', (d) => d.accept('My grab'));
   await pickMenuItem(page, 'btn-shortcuts', 'Add shortcut');
-  await expect(page.locator('#shortcuts-panel button', { hasText: 'Press a shortcut' })).toBeVisible();
+  await expect(page.locator('#shortcuts-panel [role^="menuitem"]', { hasText: 'Press a shortcut' })).toBeVisible();
   await host.clearInput();
   await page.keyboard.press('Meta+Shift+Digit4');
   // Recording swallows the combo: nothing reaches the host.
-  await expect(page.locator('#shortcuts-panel button', { hasText: 'My grab' })).toBeVisible();
+  await expect(page.locator('#shortcuts-panel [role^="menuitem"]', { hasText: 'My grab' }).first()).toBeVisible();
   expect((await host.input('keydown')).events).toHaveLength(0);
   expect(await page.evaluate(() => localStorage.getItem('glass.customShortcuts'))).toContain('Digit4');
 
-  await page.locator('#shortcuts-panel button', { hasText: 'My grab' }).click();
+  await page.locator('#shortcuts-panel [role^="menuitem"]', { hasText: 'My grab' }).first().click();
   await expect.poll(async () => (await host.input('keydown')).events.map((e) => e.keycode)).toEqual([K.Shift, K.Cmd, K.Four]);
 
   // Kept across reloads, and removable.
   await page.reload();
   await expectVideo(page);
   await toolbarClick(page, 'btn-shortcuts');
-  await page.getByRole('button', { name: 'Remove My grab' }).click();
-  await expect(page.locator('#shortcuts-panel button', { hasText: 'My grab' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Remove a shortcut' }).click();
+  await page.locator('ui-menu-sub-content [role="menuitem"]', { hasText: 'My grab' }).click();
+  await expect(page.locator('#shortcuts-panel [role^="menuitem"]', { hasText: 'My grab' })).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('glass.customShortcuts'))).toBe('[]');
 });
 
@@ -42,7 +43,7 @@ it('Escape cancels recording', async ({ page, host }) => {
   await expectVideo(page);
   await pickMenuItem(page, 'btn-shortcuts', 'Add shortcut');
   await page.keyboard.press('Escape');
-  await expect(page.locator('#shortcuts-panel button', { hasText: 'Add shortcut' })).toBeVisible();
+  await expect(page.locator('#shortcuts-panel [role^="menuitem"]', { hasText: 'Add shortcut' })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('glass.customShortcuts'))).toBe('[]');
 });
 

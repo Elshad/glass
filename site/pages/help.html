@@ -68,11 +68,12 @@
     .help li span { color: var(--text-dim); }
     .help .command { margin-top: 12px; max-width: none; }
     #code-form { display: flex; gap: 10px; margin-top: 12px; }
+    #code-form ui-input { display: contents; }
     #code { flex: 1; min-width: 0; padding: 14px 16px; border-radius: 14px; border: 1px solid rgb(255 255 255 / 0.12); background: rgb(0 0 0 / 0.35); color: inherit;
       font: 600 28px/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.12em; }
     #code:focus { outline: none; border-color: var(--accent); }
     #code-form button { padding: 0 22px; border: 0; border-radius: 14px; background: var(--accent); color: #04121f; font: inherit; font-weight: 650; cursor: pointer; }
-    #code-form button:disabled { opacity: 0.6; cursor: default; }
+    #code-form button:is(:disabled, [data-disabled]) { opacity: 0.6; cursor: default; }
     .help .form-status { margin-top: 10px; }
     .help .fine { color: var(--text-faint); font-size: 14px; }
     .help-more h2 { margin: 36px 0 10px; font-size: 26px; }
@@ -105,12 +106,12 @@
           <span>On a Mac: Spotlight (⌘ Space), type Terminal. If they already have Glass, <code>glass support</code> does the same.</span>
           <div class="command lg-glass-surface" data-lg-preset="control" data-copy="curl -fsSL glassdesk.dev/help | sh">
             <code><span class="prompt" aria-hidden="true">$</span> curl -fsSL glassdesk.dev/help | sh</code>
-            <button type="button" class="copy">Copy</button>
+            <ui-button><button type="button" class="copy">Copy</button></ui-button>
           </div>
           <span>On Windows: Start menu, type PowerShell, and paste this instead.</span>
           <div class="command lg-glass-surface" data-lg-preset="control" data-copy="irm glassdesk.dev/help | iex">
             <code><span class="prompt" aria-hidden="true">&gt;</span> irm glassdesk.dev/help | iex</code>
-            <button type="button" class="copy">Copy</button>
+            <ui-button><button type="button" class="copy">Copy</button></ui-button>
           </div>
         </div>
       </li>
@@ -125,8 +126,8 @@
           <strong>You type it here</strong>
           <span>They're asked before you can see anything.</span>
           <form id="code-form" autocomplete="off">
-            <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123 456 789" maxlength="13" aria-label="Their code" required>
-            <button type="submit">Connect</button>
+            <ui-input id="code-input"><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123 456 789" maxlength="13" aria-label="Their code" required></ui-input>
+            <ui-button id="connect" focusable-when-disabled><button type="submit">Connect</button></ui-button>
           </form>
           <p class="form-status" id="code-status" role="status"></p>
         </div>
@@ -158,11 +159,14 @@
   <script type="module">
     const form = document.getElementById('code-form');
     const field = document.getElementById('code');
+    const codeInput = document.getElementById('code-input');
+    const connect = document.getElementById('connect');
     const status = document.getElementById('code-status');
     // Read out in threes: "123 456 789".
     field.addEventListener('input', () => {
       const digits = field.value.replace(/\D/g, '').slice(0, 9);
-      field.value = digits.replace(/(\d{3})(?=\d)/g, '$1 ');
+      const spaced = digits.replace(/(\d{3})(?=\d)/g, '$1 ');
+      if (spaced !== field.value) codeInput.value = spaced;
     });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -171,8 +175,7 @@
         status.textContent = 'The code has nine digits.';
         return;
       }
-      const button = form.querySelector('button');
-      button.disabled = true;
+      connect.disabled = true;
       status.textContent = 'Connecting…';
       try {
         const r = await fetch('/api/support/claim', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }) });
@@ -181,7 +184,7 @@
         location.href = body.url;
       } catch (err) {
         status.textContent = err.message;
-        button.disabled = false;
+        connect.disabled = false;
         field.select();
       }
     });

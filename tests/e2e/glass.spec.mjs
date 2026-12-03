@@ -268,13 +268,13 @@ test.describe('displays', () => {
     await page.setViewportSize({ width: 1100, height: 1100 });
     await open(page, host);
     await page.locator('#btn-displays').dispatchEvent('click');
-    const fit = page.locator('.panel:not(.hidden) button', { hasText: '1100×1100' });
+    const fit = page.locator('.panel[data-open] [role^="menuitem"]', { hasText: '1100×1100' });
     await expect(fit).toHaveCount(1);
     await fit.dispatchEvent('click');
     await expect.poll(async () => (await host.get('/test/fit')).requests).toEqual([[1100, 1100]]);
     // Back to Auto restores the displays.
     await page.locator('#btn-displays').dispatchEvent('click');
-    await page.locator('.panel:not(.hidden) button', { hasText: 'Auto' }).dispatchEvent('click');
+    await page.locator('.panel[data-open] [role^="menuitem"]', { hasText: 'Auto' }).dispatchEvent('click');
     await expect.poll(async () => (await host.get('/test/fit')).requests).toEqual([[1100, 1100], null]);
   });
 
@@ -287,7 +287,7 @@ test.describe('displays', () => {
     await expect.poll(() => hudText(page), { timeout: 15_000 }).toContain('320×180');
     // "This Mac" asks for full resolution again.
     await page.locator('#btn-displays').dispatchEvent('click');
-    await page.locator('.panel:not(.hidden) button', { hasText: 'This Mac' }).dispatchEvent('click');
+    await page.locator('.panel[data-open] [role^="menuitem"]', { hasText: 'This Mac' }).dispatchEvent('click');
     await expect.poll(() => hudText(page), { timeout: 15_000 }).toContain('640×360');
     expect(await page.evaluate(() => localStorage.getItem('glass.resolution'))).toBe('native');
   });
@@ -295,7 +295,7 @@ test.describe('displays', () => {
   it('lists displays and switches between one and all', async ({ page, host }) => {
     await open(page, host);
     await toolbarClick(page, 'btn-displays');
-    const items = page.locator('#displays-panel button');
+    const items = page.locator('#displays-panel [role^="menuitem"]');
     // Two displays, "All displays", "Use as a second display", the resolution choices
     // (Auto, This Mac), Sharp text, then the test host's two windows (Apps).
     await expect(items).toHaveCount(9);
@@ -653,7 +653,7 @@ test.describe('clipboard and files', () => {
     await open(page, host);
     await toolbarClick(page, 'btn-download');
     // The finished transfer's toast has the Save action (the progress toast doesn't).
-    const toast = page.locator('.toast', { hasText: 'glass-test-pick', has: page.locator('.action') });
+    const toast = page.locator('.toast', { hasText: 'glass-test-pick', has: page.locator('.action:visible') });
     await expect(toast).toBeVisible({ timeout: 10_000 });
     await expect(toast.locator('button', { hasText: 'Save' })).toBeVisible();
   });

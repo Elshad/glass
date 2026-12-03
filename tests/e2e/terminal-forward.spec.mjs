@@ -124,7 +124,7 @@ test.describe('port forwarding', () => {
       await toolbarClick(page, 'btn-ports');
       const [tab] = await Promise.all([
         page.context().waitForEvent('page'),
-        page.locator('#ports-panel button', { hasText: `localhost:${web.port}` }).click(),
+        page.locator('#ports-panel [role^="menuitem"]', { hasText: `localhost:${web.port}` }).click(),
       ]);
       await expect(tab.locator('body')).toContainText('path=/ ');
     } finally {

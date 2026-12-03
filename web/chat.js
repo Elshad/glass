@@ -1,72 +1,45 @@
 // Chat between viewers and the person at the computer: a toolbar button with an unread
-// dot and a small panel. Messages from others also pop up as toasts while it's closed.
+// dot and a small popover. Messages from others also pop up as toasts while it's closed.
+
+import './vendor/ui-sdk/web/popover.js';
+import './vendor/ui-sdk/web/input.js';
+import './vendor/ui-sdk/web/button.js';
 
 const MAX_MESSAGES = 200;
 
 export function createChat({ onSend, toast }) {
-  const toolbar = document.getElementById('toolbar');
-  const button = document.createElement('button');
-  button.id = 'btn-chat';
-  button.title = 'Chat';
-  button.setAttribute('aria-haspopup', 'true');
-  button.setAttribute('aria-expanded', 'false');
-  button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg><span class="dot hidden"></span>';
+  const trigger = document.createElement('ui-popover-trigger');
+  trigger.setAttribute('for', 'chat-popover');
+  trigger.innerHTML = '<button id="btn-chat" type="button" title="Chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg><span class="dot hidden"></span></button>';
+  const button = trigger.firstElementChild;
   // With drawing and recording: things for everyone connected.
-  document.querySelector('#tb-together .tb-items').prepend(button);
+  document.querySelector('#tb-together .tb-items').prepend(trigger);
 
-  const panel = document.createElement('div');
-  panel.id = 'chat-panel';
-  panel.className = 'panel glass hidden';
-  panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'Chat');
-  const list = document.createElement('ol');
-  list.className = 'chat-log';
-  const empty = document.createElement('p');
-  empty.className = 'note';
-  empty.textContent = 'Messages go to the person at this computer and anyone else viewing.';
-  const form = document.createElement('form');
-  form.className = 'chat-form';
-  const field = document.createElement('input');
-  field.name = 'text';
-  field.autocomplete = 'off';
-  field.placeholder = 'Message';
-  field.setAttribute('aria-label', 'Message');
-  field.maxLength = 2000;
-  const sendButton = document.createElement('button');
-  sendButton.type = 'submit';
-  sendButton.textContent = 'Send';
-  form.append(field, sendButton);
-  panel.append(empty, list, form);
-  document.body.append(panel);
+  const popover = document.createElement('ui-popover');
+  popover.id = 'chat-popover';
+  popover.innerHTML = `
+    <ui-popover-content id="chat-panel" class="panel glass" aria-label="Chat" anchor="#toolbar" side="bottom" align="end" side-offset="8" collision-padding="10" initial-focus="input" hidden>
+      <p class="note">Messages go to the person at this computer and anyone else viewing.</p>
+      <ol class="chat-log"></ol>
+      <form class="chat-form">
+        <ui-input><input name="text" autocomplete="off" placeholder="Message" aria-label="Message" maxlength="2000"></ui-input>
+        <ui-button><button type="submit">Send</button></ui-button>
+      </form>
+    </ui-popover-content>`;
+  document.body.append(popover);
+  const panel = popover.querySelector('#chat-panel');
+  const list = panel.querySelector('.chat-log');
+  const empty = panel.querySelector('.note');
+  const form = panel.querySelector('form');
+  const field = form.querySelector('input');
 
   const dot = button.querySelector('.dot');
-  const isOpen = () => !panel.classList.contains('hidden');
-  function setOpen(open) {
-    panel.classList.toggle('hidden', !open);
-    button.setAttribute('aria-expanded', String(open));
-    if (open) {
-      dot.classList.add('hidden');
-      field.focus();
-      list.lastElementChild?.scrollIntoView({ block: 'end' });
-    }
-  }
-  button.addEventListener('click', (e) => {
-    e.preventDefault();
-    setOpen(!isOpen());
+  const isOpen = () => popover.open;
+  popover.addEventListener('openchange', (e) => {
+    if (!e.detail.value) return;
+    dot.classList.add('hidden');
+    requestAnimationFrame(() => list.lastElementChild?.scrollIntoView({ block: 'end' }));
   });
-  addEventListener('pointerdown', (e) => {
-    if (isOpen() && !panel.contains(e.target) && !button.contains(e.target)) setOpen(false);
-  }, { capture: true });
-  // Typing here is for the chat, not the remote keyboard.
-  for (const type of ['keydown', 'keyup', 'keypress']) {
-    panel.addEventListener(type, (e) => {
-      if (e.key === 'Escape' && type === 'keydown') {
-        setOpen(false);
-        button.focus();
-      }
-      e.stopPropagation();
-    });
-  }
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const text = field.value.trim();
@@ -96,15 +69,15 @@ export function createChat({ onSend, toast }) {
       add({ from, text });
       if (!isOpen()) {
         dot.classList.remove('hidden');
-        toast({ text: `${from}: ${text}`, icon: 'chat', timeout: 6000, action: { label: 'Reply', run: () => setOpen(true) } });
+        toast({ text: `${from}: ${text}`, icon: 'chat', timeout: 6000, action: { label: 'Reply', run: () => popover.api.open() } });
       }
     },
     setAvailable(on) {
       button.classList.toggle('hidden', !on);
-      if (!on) setOpen(false);
+      if (!on && isOpen()) popover.api.close();
     },
     open() {
-      setOpen(true);
+      popover.api.open();
     },
   };
 }

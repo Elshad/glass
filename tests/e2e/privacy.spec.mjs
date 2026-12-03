@@ -1,6 +1,6 @@
 // The computer menu: privacy screen and restarts, owner only.
 
-import { Host, expectVideo, pickMenuItem, test, expect, toolbarClick } from './harness.mjs';
+import { Host, answerConfirm, expectVideo, pickMenuItem, test, expect, toolbarClick } from './harness.mjs';
 
 const it = test.extend({
   host: async ({}, use) => {
@@ -19,8 +19,8 @@ it('turns the privacy screen on and off from the viewer', async ({ page, host })
   await expect.poll(() => records(host, 'privacy')).toEqual([true]);
   // The host confirms, and the menu shows it.
   await toolbarClick(page, 'btn-more');
-  await expect(page.locator('#more-panel button', { hasText: 'Privacy screen' })).toHaveAttribute('aria-checked', 'true');
-  await page.locator('#more-panel button', { hasText: 'Privacy screen' }).click();
+  await expect(page.locator('#more-panel [role^="menuitem"]', { hasText: 'Privacy screen' })).toHaveAttribute('aria-checked', 'true');
+  await page.locator('#more-panel [role^="menuitem"]', { hasText: 'Privacy screen' }).click();
   await expect.poll(() => records(host, 'privacy')).toEqual([true, false]);
 });
 
@@ -37,14 +37,14 @@ it('restarts Glass or the computer after confirming, and says so', async ({ page
   await page.goto(host.url());
   await expectVideo(page);
   // Declining the confirm sends nothing.
-  page.once('dialog', (d) => d.dismiss());
   await pickMenuItem(page, 'btn-more', 'Restart computer');
-  page.once('dialog', (d) => d.accept());
+  await answerConfirm(page, false);
   await pickMenuItem(page, 'btn-more', 'Restart Glass');
+  await answerConfirm(page, true);
   await expect.poll(() => records(host, 'restart')).toEqual(['glass']);
   await expect(page.locator('#status-title')).toHaveText('Restarting…');
-  page.once('dialog', (d) => d.accept());
   await pickMenuItem(page, 'btn-more', 'Restart computer');
+  await answerConfirm(page, true);
   await expect.poll(() => records(host, 'restart')).toEqual(['glass', 'computer']);
 });
 
@@ -57,7 +57,7 @@ it("doesn't offer the computer menu to guests", async ({ browser, host }) => {
   await expectVideo(guest);
   // A guest's … menu has the stats, and none of the computer's controls.
   await guest.locator('#btn-more').click();
-  await expect(guest.locator('#more-panel button', { hasText: 'Stats' })).toBeVisible();
-  await expect(guest.locator('#more-panel button', { hasText: /Privacy|Restart|Console/ })).toHaveCount(0);
+  await expect(guest.locator('#more-panel [role^="menuitem"]', { hasText: 'Stats' })).toBeVisible();
+  await expect(guest.locator('#more-panel [role^="menuitem"]', { hasText: /Privacy|Restart|Console/ })).toHaveCount(0);
   await context.close();
 });

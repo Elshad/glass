@@ -53,6 +53,6 @@ it('a view-only guest cannot turn it on', async ({ browser, host }) => {
   await page.goto(`${host.base}/#l=${code}`);
   await expectVideo(page);
   await toolbarClick(page, 'btn-displays');
-  await expect(page.locator('.panel:not(.hidden) button', { hasText: 'Sharp text' })).toHaveCount(0);
+  await expect(page.locator('.panel[data-open] [role^="menuitem"]', { hasText: 'Sharp text' })).toHaveCount(0);
   expect(await records(host)).toEqual([]);
 });

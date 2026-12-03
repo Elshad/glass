@@ -20,7 +20,7 @@ it('asks for a display in this screen\'s shape, then removes it', async ({ brows
   await page.goto(host.url());
   await expectVideo(page);
   await page.locator('#btn-displays').dispatchEvent('click');
-  const item = page.locator('.panel:not(.hidden) button', { hasText: 'Use as a second display' });
+  const item = page.locator('.panel[data-open] [role^="menuitem"]', { hasText: 'Use as a second display' });
   await expect(item).toHaveAttribute('aria-checked', 'false');
   await item.dispatchEvent('click');
   await expect.poll(() => requests(host)).toEqual([{ size: [2360, 1640], hidpi: true }]);
@@ -37,6 +37,6 @@ it('is the owner\'s alone: a guest link doesn\'t offer it', async ({ browser, ho
   await page.goto(`${host.base}/#l=${made.url.match(/#l=([0-9a-f]{32})$/)[1]}`);
   await expectVideo(page);
   await page.locator('#btn-displays').dispatchEvent('click');
-  await expect(page.locator('.panel:not(.hidden) button', { hasText: 'Auto' })).toBeVisible();
-  await expect(page.locator('.panel:not(.hidden) button', { hasText: 'Use as a second display' })).toHaveCount(0);
+  await expect(page.locator('.panel[data-open] [role^="menuitem"]', { hasText: 'Auto' })).toBeVisible();
+  await expect(page.locator('.panel[data-open] [role^="menuitem"]', { hasText: 'Use as a second display' })).toHaveCount(0);
 });

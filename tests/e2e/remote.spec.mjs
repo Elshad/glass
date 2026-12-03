@@ -75,7 +75,7 @@ test('a link from anywhere connects over WebRTC: video, input and files', async 
     const files = async () => Object.fromEntries((await host.get('/test/downloads')).files.map((f) => [f.name, f.size]));
     await expect.poll(files, { timeout: 20_000 }).toEqual({ 'remote.bin': body.length });
     await toolbarClick(page, 'btn-download');
-    await expect(page.locator('.toast', { hasText: 'glass-test-pick', has: page.locator('.action') })).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('.toast', { hasText: 'glass-test-pick', has: page.locator('.action:visible') })).toBeVisible({ timeout: 10_000 });
 
     // Its logs reach the host over the connection (there's no web server to post them to).
     await expect.poll(() => host.clientLog('remote: connected').length, { timeout: 10_000 }).toBeGreaterThan(0);
@@ -205,8 +205,8 @@ test('/computers: a passkey makes an account that signs in and out, and deleting
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(note).toHaveText('Signed in with a passkey.');
 
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'Delete account' }).click();
+  await page.getByRole('alertdialog', { name: 'Delete your account?' }).getByRole('button', { name: 'Delete account' }).click();
   await expect(note).toContainText('Sign in with a passkey');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.locator('#account-status')).toContainText("isn't on any account");
@@ -224,11 +224,16 @@ test('/computers: glass account add puts a computer on the account, once, until 
     await expect(page.locator('#mine-note')).toContainText('glass account add');
 
     const { url, name } = JSON.parse(host.cli('account', 'add', '--json'));
-    expect(url).toMatch(new RegExp(`^${base}/computers#claim=[A-Za-z0-9_-]{43}$`));
+    expect(url).toMatch(new RegExp(`^${base}/computers#claim=[A-Za-z0-9_-]{43}(&open=[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{22})?$`));
     await page.goto(url);
     await expect(page.locator('#claim-title')).toHaveText(`Add ${name}?`);
     expect(page.url()).toBe(`${base}/computers`); // the code leaves the address bar
     await page.getByRole('button', { name: `Add ${name}` }).click();
+    // A link with a code to pin passkeys says how that went, until dismissed.
+    if (url.includes('&open=')) {
+      await expect(page.locator('#claim-title')).toHaveText(`${name} is on your account`);
+      await page.getByRole('button', { name: 'OK', exact: true }).click();
+    }
     await expect(page.locator('#claim')).toBeHidden();
     await expect(mine).toHaveCount(1);
     await expect(mine.locator('.name')).toHaveText(name);
@@ -353,15 +358,17 @@ test('/computers: a passkey you pin lets the account run actions on a computer, 
     writeFileSync(join(scripts, 'hello.sh'), '#!/bin/sh\necho hello from the fleet\n', { mode: 0o755 });
     writeFileSync(join(scripts, 'loose.sh'), '#!/bin/sh\necho no\n', { mode: 0o777 });
     chmodSync(join(scripts, 'loose.sh'), 0o777);
-    let script = 'hello.sh';
-    page.on('dialog', (d) => d.accept(d.type() === 'prompt' ? script : undefined));
-    await mine.getByRole('button', { name: 'Run a script…' }).click();
+    const runScript = async (script) => {
+      await mine.getByRole('button', { name: 'Run a script…' }).click();
+      const dialog = page.getByRole('dialog', { name: `Run a script on ${name}` });
+      await dialog.getByRole('textbox').fill(script);
+      await dialog.getByRole('button', { name: 'Run' }).click();
+    };
+    await runScript('hello.sh');
     await expect(status).toContainText('hello from the fleet', { timeout: 15_000 });
-    script = 'loose.sh';
-    await mine.getByRole('button', { name: 'Run a script…' }).click();
+    await runScript('loose.sh');
     await expect(status).toContainText('can be written by others', { timeout: 15_000 });
-    script = 'missing.sh';
-    await mine.getByRole('button', { name: 'Run a script…' }).click();
+    await runScript('missing.sh');
     await expect(status).toContainText('no script missing.sh', { timeout: 15_000 });
 
     // Everything that ran is in the computer's own log.
@@ -371,6 +378,7 @@ test('/computers: a passkey you pin lets the account run actions on a computer, 
 
     // Restart Glass is recorded (test mode doesn't restart), and `off` forgets the passkey.
     await mine.getByRole('button', { name: 'Restart Glass' }).click();
+    await page.getByRole('alertdialog', { name: `Restart Glass on ${name}?` }).getByRole('button', { name: 'Restart Glass' }).click();
     await expect(status).toContainText('Restarting Glass', { timeout: 15_000 });
     await expect.poll(async () => JSON.stringify(await host.get('/test/records?kind=restart'))).toContain('glass');
     expect(host.cli('fleet', 'manage', 'off')).toContain('1 passkey forgotten');
@@ -400,11 +408,11 @@ test('/computers: a policy flags the computers that break it, and says how many 
     await expect(count).toHaveText('· none set');
     await expect(mine.locator('.meta')).not.toContainText('Not compliant');
 
-    await page.locator('#policy summary').click();
+    await page.getByRole('button', { name: /^Policy/ }).click();
     await page.locator('#policy-form [name=firewall]').check();
     await page.locator('#policy-form [name=filevault]').check();
     await page.locator('#policy-form [name=os_min]').fill('16');
-    await page.locator('#policy-form [name=disk_free_gb]').fill('100');
+    await page.locator('#policy-form [name=disk_free_gb] input').fill('100');
     await page.getByRole('button', { name: 'Save policy' }).click();
     await expect(page.locator('#policy-status')).toHaveText('Saved.');
     // Firewall is off and macOS 15.1 is older than 16; FileVault is on and the disk has room.
@@ -416,7 +424,7 @@ test('/computers: a policy flags the computers that break it, and says how many 
     await expect(page.locator('#policy-form [name=os_min]')).toHaveValue('16');
     await expect(count).toHaveText('· 0 of 1 meet it');
 
-    await page.locator('#policy summary').click();
+    await page.getByRole('button', { name: /^Policy/ }).click();
     await page.locator('#policy-form [name=firewall]').uncheck();
     await page.locator('#policy-form [name=os_min]').fill('15');
     await page.getByRole('button', { name: 'Save policy' }).click();

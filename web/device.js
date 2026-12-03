@@ -3,6 +3,8 @@
 // this computer, capturing the mouse, sending the clipboard back, pausing while away,
 // and installing Glass as an app.
 
+import { checkItem, menuItem, menuNote, menuSeparator } from './ui.js';
+
 const AWAKE_KEY = 'glass.awake';
 const SMOOTH_KEY = 'glass.smooth';
 const CLIPBOARD_KEY = 'glass.clipboardSync';
@@ -335,8 +337,6 @@ export function createDevice({ ui, push, control, log, input, screens, streams, 
 
   // ---- The menu ----
 
-  const note = (text) => Object.assign(document.createElement('p'), { className: 'note', textContent: text });
-  const hr = () => document.createElement('hr');
   const PUSH_META = {
     on: 'on', off: 'off', blocked: 'blocked in browser settings', install: 'add to Home Screen first',
     unsupported: 'not in this browser', unavailable: 'not on this computer',
@@ -345,102 +345,75 @@ export function createDevice({ ui, push, control, log, input, screens, streams, 
   function render() {
     const items = [];
     const state = push.state;
-    const notify = ui.menuItem('Notifications', PUSH_META[state], {
-      checked: state === 'on',
-      onSelect: () => {
-        if (state === 'on') push.disable();
-        else if (state === 'off' || state === 'install') push.enable();
-      },
-    });
-    items.push(notify);
+    items.push(checkItem('Notifications', PUSH_META[state], state === 'on', () => {
+      if (state === 'on') push.disable();
+      else if (state === 'off' || state === 'install') push.enable();
+    }));
     if (state === 'on') {
-      const kind = (label, meta, key) =>
-        ui.menuItem(label, meta, { checked: push.kinds[key], onSelect: () => push.setKind(key, !push.kinds[key]) });
+      const kind = (label, meta, key) => checkItem(label, meta, push.kinds[key], (on) => push.setKind(key, on));
       items.push(kind('Messages', 'chat', 'chat'));
       if (push.owner) {
         items.push(kind('Questions', 'agents, people asking to connect', 'asks'));
         items.push(kind('Activity', 'someone joined, updates', 'activity'));
       }
     } else if (state === 'off' || state === 'install') {
-      items.push(note(push.owner
+      items.push(menuNote(push.owner
         ? 'When an agent needs you, someone asks to connect, or a message comes, even with Glass closed.'
         : 'When a message comes, even with Glass closed.'));
     }
-    items.push(hr());
+    items.push(menuSeparator());
     if (fast()) {
-      items.push(ui.menuItem('Smooth motion', `${snapHz(refreshHz)} Hz`, {
-        checked: smooth,
-        onSelect: () => {
-          smooth = !smooth;
-          storage((s) => s.setItem(SMOOTH_KEY, smooth ? '1' : '0'));
-          sendRefresh();
-          render();
-        },
+      items.push(checkItem('Smooth motion', `${snapHz(refreshHz)} Hz`, smooth, (on) => {
+        smooth = on;
+        storage((s) => s.setItem(SMOOTH_KEY, smooth ? '1' : '0'));
+        sendRefresh();
+        render();
       }));
     }
     if ('wakeLock' in navigator) {
-      items.push(ui.menuItem('Keep screen awake', 'while connected', {
-        checked: awake,
-        onSelect: () => {
-          awake = !awake;
-          storage((s) => s.setItem(AWAKE_KEY, awake ? '1' : '0'));
-          if (awake) holdAwake();
-          else releaseAwake();
-          render();
-        },
+      items.push(checkItem('Keep screen awake', 'while connected', awake, (on) => {
+        awake = on;
+        storage((s) => s.setItem(AWAKE_KEY, awake ? '1' : '0'));
+        if (awake) holdAwake();
+        else releaseAwake();
+        render();
       }));
     }
     if (pipSupported()) {
-      items.push(ui.menuItem('Picture in picture', 'a floating window', {
-        checked: Boolean(pipWindow || document.pictureInPictureElement),
-        onSelect: () => { ui.closeMenus(); pictureInPicture(); },
-      }));
+      items.push(checkItem('Picture in picture', 'a floating window', Boolean(pipWindow || document.pictureInPictureElement), () => pictureInPicture(), { close: true }));
     }
     if ('getScreenDetails' in window && displays().length > 1 && window.screen.isExtended) {
-      items.push(ui.menuItem('Use all my screens', 'one Mac display on each', {
-        onSelect: () => { ui.closeMenus(); useAllScreens(); },
-      }));
+      items.push(menuItem('Use all my screens', 'one Mac display on each', () => useAllScreens()));
     }
     if (!touch && 'requestPointerLock' in Element.prototype) {
-      items.push(ui.menuItem('Capture mouse', 'for games · Esc releases', {
-        onSelect: () => { ui.closeMenus(); captureMouse(); },
-      }));
+      items.push(menuItem('Capture mouse', 'for games · Esc releases', () => captureMouse()));
     }
     if (clipboardSupported) {
-      items.push(ui.menuItem('Sync clipboard', silentRead ? 'when you switch back' : 'offers to when you switch back', {
-        checked: clipboardSync,
-        onSelect: async () => {
-          clipboardSync = !clipboardSync;
-          storage((s) => s.setItem(CLIPBOARD_KEY, clipboardSync ? '1' : '0'));
-          // Ask for permission now, in the tap.
-          if (clipboardSync && silentRead) await readClipboard().then((c) => { lastSent = fingerprint(c); }).catch(() => {});
-          render();
-        },
+      items.push(checkItem('Sync clipboard', silentRead ? 'when you switch back' : 'offers to when you switch back', clipboardSync, async (on) => {
+        clipboardSync = on;
+        storage((s) => s.setItem(CLIPBOARD_KEY, clipboardSync ? '1' : '0'));
+        // Ask for permission now, in the tap.
+        if (clipboardSync && silentRead) await readClipboard().then((c) => { lastSent = fingerprint(c); }).catch(() => {});
+        render();
       }));
     }
     if ('IdleDetector' in window) {
-      items.push(ui.menuItem('Pause while away', 'screen locked or idle', {
-        checked: pauseAway,
-        onSelect: () => {
-          pauseAway = !pauseAway;
-          storage((s) => s.setItem(AWAY_KEY, pauseAway ? '1' : '0'));
-          if (!pauseAway) onPause(false);
-          watchIdle();
-          render();
-        },
+      items.push(checkItem('Pause while away', 'screen locked or idle', pauseAway, (on) => {
+        pauseAway = on;
+        storage((s) => s.setItem(AWAY_KEY, pauseAway ? '1' : '0'));
+        if (!pauseAway) onPause(false);
+        watchIdle();
+        render();
       }));
     }
     if (installPrompt) {
-      items.push(hr(), ui.menuItem('Install Glass', 'its own window and icon', {
-        onSelect: async () => {
-          ui.closeMenus();
-          await installPrompt.prompt();
-          installPrompt = undefined;
-          render();
-        },
+      items.push(menuSeparator(), menuItem('Install Glass', 'its own window and icon', async () => {
+        await installPrompt.prompt();
+        installPrompt = undefined;
+        render();
       }));
     } else if (ios && !standalone) {
-      items.push(hr(), note('Add Glass to your Home Screen (Share › Add to Home Screen) for full screen and notifications.'));
+      items.push(menuSeparator(), menuNote('Add Glass to your Home Screen (Share › Add to Home Screen) for full screen and notifications.'));
     }
     ui.setDeviceItems(items);
   }

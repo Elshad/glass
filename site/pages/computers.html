@@ -38,15 +38,27 @@
     .list .meta .warn { color: #ffb86b; }
     .list li { flex-wrap: wrap; }
     .list .acts { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 4px; }
+    ui-button, ui-input, ui-collapsible.row-acts, ui-collapsible-trigger { display: contents; }
     .list .acts button, .list .manage { padding: 6px 12px; border-radius: 10px; border: 1px solid rgb(255 255 255 / 0.18); background: rgb(255 255 255 / 0.06); color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
-    .list .acts button:disabled { opacity: 0.5; cursor: default; }
+    .list .acts button:is(:disabled, [data-pending]) { opacity: 0.5; cursor: default; }
+    .list .acts[hidden] { display: none; }
     .list .acts .act-status { flex-basis: 100%; font-size: 13px; color: var(--text-faint); white-space: pre-wrap; overflow-wrap: anywhere; }
     #policy { margin: 0 0 14px; padding: 12px 16px; border-radius: 14px; background: rgb(255 255 255 / 0.04); }
-    #policy summary { cursor: pointer; font-weight: 600; }
-    #policy summary .count { color: var(--text-faint); font-weight: 400; }
+    #policy { display: block; }
+    #policy .summary { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
+    #policy .summary::before { content: ""; display: inline-block; margin-inline-end: 0.45em; border-block: 0.32em solid transparent; border-inline-start: 0.5em solid currentColor; vertical-align: 0.05em; transition: rotate 140ms ease; }
+    #policy .summary[aria-expanded="true"]::before { rotate: 90deg; }
+    #policy .summary .count { color: var(--text-faint); font-weight: 400; }
+    #policy ui-collapsible-panel { display: block; }
+    #policy ui-collapsible-panel[hidden] { display: none; }
     #policy form { display: grid; gap: 10px; margin-top: 12px; }
     #policy label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    #policy input[type=number], #policy input[type=text] { width: 90px; padding: 6px 8px; border-radius: 8px; border: 1px solid rgb(255 255 255 / 0.15); background: rgb(0 0 0 / 0.3); color: inherit; font: inherit; }
+    #policy ui-field { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    #policy ui-number-input, #policy ui-number-input-group, #policy ui-number-input-control { display: contents; }
+    #policy ui-checkbox { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border: 1.5px solid rgb(255 255 255 / 0.5); border-radius: 5px; background: rgb(0 0 0 / 0.3); color: var(--accent-ink); font-size: 13px; font-weight: 700; line-height: 1; cursor: pointer; }
+    #policy ui-checkbox[data-checked] { border-color: var(--accent); background: var(--accent); }
+    #policy ui-checkbox:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    #policy input { width: 90px; padding: 6px 8px; border-radius: 8px; border: 1px solid rgb(255 255 255 / 0.15); background: rgb(0 0 0 / 0.3); color: inherit; font: inherit; }
     #policy .save { display: flex; gap: 12px; align-items: center; }
     #find { width: 100%; box-sizing: border-box; margin: 4px 0 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgb(255 255 255 / 0.12); background: rgb(0 0 0 / 0.3); color: inherit; font: inherit; }
     .list a.open { flex: none; padding: 7px 14px; border-radius: 10px; background: var(--accent); color: #04121f; font-weight: 650; font-size: 14px; text-decoration: none; }
@@ -56,7 +68,19 @@
     .actions button { padding: 10px 18px; border: 1px solid rgb(255 255 255 / 0.14); border-radius: 12px; background: rgb(255 255 255 / 0.06); color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
     .actions button.primary { border-color: transparent; background: var(--accent); color: #04121f; }
     .actions button.quiet { border-color: transparent; background: none; color: var(--text-faint); font-weight: 500; }
-    .actions button:disabled { opacity: 0.6; cursor: default; }
+    .actions button:is(:disabled, [data-pending]) { opacity: 0.6; cursor: default; }
+    [data-slot="dialog-backdrop"], [data-slot="alert-dialog-backdrop"] { position: fixed; inset: 0; z-index: 50; background: rgb(0 0 0 / 0.62); }
+    [data-slot="dialog-content"], [data-slot="alert-dialog-content"] { position: fixed; inset: 0; z-index: 50; display: grid; gap: 10px; width: min(440px, calc(100% - 32px)); height: fit-content; max-height: calc(100dvh - 32px); margin: auto; padding: 22px 22px 20px; overflow-y: auto; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--bg-raised); color: var(--text); box-shadow: 0 24px 64px -16px rgb(0 0 0 / 0.7); }
+    :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[hidden] { display: none; }
+    :is(ui-dialog-title, ui-alert-dialog-title) { margin: 0; font: 700 22px/1.2 var(--display); letter-spacing: -0.02em; }
+    ui-alert-dialog-description { margin: 0; color: var(--text-dim); font-size: 15px; }
+    ui-alert-dialog-description:empty { display: none; }
+    .dialog .actions { justify-content: flex-end; margin-top: 8px; }
+    #script-form { display: grid; gap: 10px; }
+    #script-form ui-field { display: grid; gap: 8px; }
+    #script-form ui-field-label { color: var(--text-dim); font-size: 15px; }
+    #script-form input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid rgb(255 255 255 / 0.15); background: rgb(0 0 0 / 0.3); color: inherit; font: inherit; }
+    #script-form input:focus { outline: none; border-color: var(--accent); }
     .computers .claim { padding: 18px 20px; border-radius: 16px; border: 1px solid rgb(255 255 255 / 0.14); background: rgb(255 255 255 / 0.06); }
     .claim h2 { font-size: 22px; }
     .hidden { display: none !important; }
@@ -91,20 +115,22 @@
     <section class="hidden" id="mine" aria-labelledby="mine-title">
       <h2 id="mine-title">On your account</h2>
       <p class="note" id="mine-note"></p>
-      <details id="policy" class="hidden">
-        <summary>Policy <span class="count" id="policy-count"></span></summary>
-        <form id="policy-form">
-          <label><input type="checkbox" name="filevault"> Disk encryption on (FileVault)</label>
-          <label><input type="checkbox" name="firewall"> Firewall on</label>
-          <label><input type="checkbox" name="glass_current"> Glass up to date</label>
-          <label>Free disk space at least <input type="number" name="disk_free_gb" min="0" max="100000"> GB</label>
-          <label>macOS at least <input type="text" name="os_min" inputmode="decimal" placeholder="15.1" autocomplete="off"></label>
-          <label>Details reported within <input type="number" name="fresh_hours" min="0" max="8760"> hours</label>
-          <div class="save"><button type="submit">Save policy</button><span class="form-status" id="policy-status" role="status"></span></div>
-          <p class="note">A check that can't be made (a Linux computer has no FileVault) isn't failed. 0 or empty turns a rule off.</p>
-        </form>
-      </details>
-      <input id="find" type="search" class="hidden" placeholder="Search your computers" aria-label="Search your computers" autocomplete="off">
+      <ui-collapsible id="policy" class="hidden">
+        <ui-collapsible-trigger><button type="button" class="summary">Policy <span class="count" id="policy-count"></span></button></ui-collapsible-trigger>
+        <ui-collapsible-panel hidden>
+          <form id="policy-form">
+            <label><ui-checkbox name="filevault"><ui-checkbox-indicator aria-hidden="true">✓</ui-checkbox-indicator></ui-checkbox> Disk encryption on (FileVault)</label>
+            <label><ui-checkbox name="firewall"><ui-checkbox-indicator aria-hidden="true">✓</ui-checkbox-indicator></ui-checkbox> Firewall on</label>
+            <label><ui-checkbox name="glass_current"><ui-checkbox-indicator aria-hidden="true">✓</ui-checkbox-indicator></ui-checkbox> Glass up to date</label>
+            <ui-field><ui-field-label>Free disk space at least</ui-field-label> <ui-number-input name="disk_free_gb" min="0" max="100000"><ui-number-input-group><ui-number-input-control><input></ui-number-input-control></ui-number-input-group></ui-number-input> GB</ui-field>
+            <ui-field><ui-field-label>macOS at least</ui-field-label> <ui-input id="os-min"><input name="os_min" inputmode="decimal" placeholder="15.1" autocomplete="off"></ui-input></ui-field>
+            <ui-field><ui-field-label>Details reported within</ui-field-label> <ui-number-input name="fresh_hours" min="0" max="8760"><ui-number-input-group><ui-number-input-control><input></ui-number-input-control></ui-number-input-group></ui-number-input> hours</ui-field>
+            <div class="save"><ui-button><button type="submit">Save policy</button></ui-button><span class="form-status" id="policy-status" role="status"></span></div>
+            <p class="note">A check that can't be made (a Linux computer has no FileVault) isn't failed. 0 or empty turns a rule off.</p>
+          </form>
+        </ui-collapsible-panel>
+      </ui-collapsible>
+      <ui-input id="find-input" class="hidden"><input id="find" type="search" placeholder="Search your computers" aria-label="Search your computers" autocomplete="off"></ui-input>
       <ul class="list" id="mine-list"></ul>
     </section>
 
@@ -125,9 +151,40 @@
       <ul class="list" id="browser-list"></ul>
     </section>
   </main>
+  <ui-alert-dialog id="ask" class="dialog">
+    <ui-alert-dialog-backdrop hidden></ui-alert-dialog-backdrop>
+    <ui-alert-dialog-content hidden>
+      <ui-alert-dialog-title id="ask-title"></ui-alert-dialog-title>
+      <ui-alert-dialog-description id="ask-note"></ui-alert-dialog-description>
+      <div class="actions">
+        <ui-alert-dialog-close><button type="button" class="quiet">Cancel</button></ui-alert-dialog-close>
+        <ui-alert-dialog-close value="confirm"><button type="button" class="primary" id="ask-yes"></button></ui-alert-dialog-close>
+      </div>
+    </ui-alert-dialog-content>
+  </ui-alert-dialog>
+  <ui-dialog id="script" class="dialog">
+    <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+    <ui-dialog-content hidden>
+      <ui-dialog-title id="script-title">Run a script</ui-dialog-title>
+      <form id="script-form" method="dialog">
+        <ui-field>
+          <ui-field-label id="script-label"></ui-field-label>
+          <ui-input id="script-name"><input name="script" required autocomplete="off" spellcheck="false"></ui-input>
+        </ui-field>
+        <div class="actions">
+          <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
+          <ui-button><button type="submit" value="run" class="primary">Run</button></ui-button>
+        </div>
+      </form>
+    </ui-dialog-content>
+  </ui-dialog>
   {{footer}}
   <script src="/site.js" type="module"></script>
   <script type="module">
+    import '/app/vendor/ui-sdk/web.js';
+    import { createConfirm } from '/app/vendor/ui-sdk/web/alert-dialog.js';
+    // Properties set before an element upgrades would hide its own.
+    await Promise.all(['ui-button', 'ui-checkbox', 'ui-collapsible', 'ui-dialog', 'ui-input', 'ui-number-input'].map((tag) => customElements.whenDefined(tag)));
     // The computers this browser opened from anywhere (glass.remotes, kept by /app/), and
     // whether each is online: the introducer knows which hosts are connected to it.
     const REMOTES_KEY = 'glass.remotes';
@@ -144,6 +201,35 @@
     }
     const remotes = () => { try { return JSON.parse(localStorage.getItem(REMOTES_KEY) ?? '[]'); } catch { return []; } };
     const saveRemotes = (list) => { try { localStorage.setItem(REMOTES_KEY, JSON.stringify(list)); } catch {} };
+
+    /** A native button in a <ui-button>; `run` gets the press, and a returned promise keeps it pending. */
+    function uiButton(text, run, { kind = '', label } = {}) {
+      const wrap = document.createElement('ui-button');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = text;
+      if (kind) b.className = kind;
+      if (label) {
+        b.title = label;
+        b.setAttribute('aria-label', label);
+      }
+      wrap.append(b);
+      wrap.addEventListener('action', (e) => {
+        const out = run(e);
+        if (out instanceof Promise) e.detail.waitUntil(out);
+      });
+      return wrap;
+    }
+    const lock = (box, on, except) => { for (const el of box.querySelectorAll('ui-button')) if (el !== except) el.disabled = on; };
+
+    const ask = createConfirm();
+    $('ask').controller = ask.controller;
+    $('ask').addEventListener('payloadchange', (e) => {
+      const q = e.detail.value ?? {};
+      $('ask-title').textContent = q.title ?? '';
+      $('ask-note').textContent = q.note ?? '';
+      $('ask-yes').textContent = q.yes ?? 'OK';
+    });
 
     function row({ name, on, href, onForget, meta = [], acts }) {
       const li = document.createElement('li');
@@ -172,41 +258,37 @@
       info.className = 'detail';
       info.textContent = on ? 'online' : 'offline';
       li.append(dot, who, info);
+      let tail = li;
+      let panel;
       if (acts) {
+        const box = document.createElement('ui-collapsible');
+        box.className = 'row-acts';
+        // The list is drawn again on every refresh: an open panel stays open.
+        if (acts.wasOpen) box.setAttribute('default-open', '');
+        box.addEventListener('openchange', (e) => acts.remember(e.detail.value));
+        const trigger = document.createElement('ui-collapsible-trigger');
         const open = document.createElement('button');
         open.type = 'button';
         open.className = 'manage';
         open.textContent = 'Actions';
-        open.setAttribute('aria-expanded', 'false');
-        let panel;
-        const show = (on) => {
-          acts.remember(on);
-          if (!on) { panel?.remove(); panel = null; open.setAttribute('aria-expanded', 'false'); return; }
-          panel = acts.build();
-          li.append(panel);
-          open.setAttribute('aria-expanded', 'true');
-        };
-        open.addEventListener('click', () => show(!panel));
-        li.append(open);
-        // The list is drawn again on every refresh: an open panel stays open.
-        if (acts.wasOpen) show(true);
+        trigger.append(open);
+        panel = document.createElement('ui-collapsible-panel');
+        panel.className = 'acts';
+        panel.hidden = !acts.wasOpen;
+        panel.append(acts.build());
+        box.append(trigger);
+        li.append(box);
+        tail = box;
       }
-      if (!href) return li;
-      const a = document.createElement('a');
-      a.className = 'open';
-      a.href = href;
-      a.textContent = 'Open';
-      li.append(a);
-      if (onForget) {
-        const x = document.createElement('button');
-        x.type = 'button';
-        x.className = 'forget';
-        x.title = `Forget ${name}`;
-        x.setAttribute('aria-label', `Forget ${name}`);
-        x.textContent = '×';
-        x.addEventListener('click', onForget);
-        li.append(x);
+      if (href) {
+        const a = document.createElement('a');
+        a.className = 'open';
+        a.href = href;
+        a.textContent = 'Open';
+        tail.append(a);
+        if (onForget) tail.append(uiButton('×', onForget, { kind: 'forget', label: `Forget ${name}` }));
       }
+      if (panel) tail.append(panel);
       return li;
     }
 
@@ -294,12 +376,8 @@
     }
 
     function button(text, onClick, kind = '') {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = text;
-      if (kind) b.className = kind;
-      b.addEventListener('click', async () => {
-        for (const other of $('account-actions').querySelectorAll('button')) other.disabled = true;
+      const b = uiButton(text, async () => {
+        lock($('account-actions'), true, b);
         $('account-status').textContent = '';
         try {
           await onClick();
@@ -309,7 +387,7 @@
         }
         await showAccount();
         await Promise.all([showClaim(), showMine()]);
-      });
+      }, { kind });
       return b;
     }
 
@@ -334,7 +412,7 @@
         button('Sign out', () => api('/api/account/session', { method: 'DELETE' })),
         button('Add a passkey', createPasskey),
         button('Delete account', async () => {
-          if (!confirm('Delete your account? Your computers stay as they are; only this list goes.')) return;
+          if (!await ask({ title: 'Delete your account?', note: 'Your computers stay as they are; only this list goes.', yes: 'Delete account' })) return;
           await api('/api/account', { method: 'DELETE' });
         }, 'quiet'),
       );
@@ -354,15 +432,10 @@
         meta.className = 'meta';
         meta.textContent = `Signed in ${ago(a.created)}`;
         who.append(name, meta);
-        const out = document.createElement('button');
-        out.type = 'button';
-        out.className = 'manage';
-        out.textContent = 'Sign out';
-        out.addEventListener('click', async () => {
-          out.disabled = true;
+        const out = uiButton('Sign out', async () => {
           await api(`/api/account/apps/${a.id}`, { method: 'DELETE' }).catch(() => {});
-          showApps();
-        });
+          await showApps();
+        }, { kind: 'manage' });
         li.append(who, out);
         return li;
       }));
@@ -392,9 +465,9 @@
 
     const ACTIONS = [
       ['report', 'Refresh details'],
-      ['update_glass', 'Update Glass', 'Update Glass on {name}? It restarts when it\'s done.'],
-      ['restart_glass', 'Restart Glass', 'Restart Glass on {name}? Anyone viewing reconnects in a few seconds.'],
-      ['restart_computer', 'Restart computer', 'Restart {name}? Open apps are asked to quit.'],
+      ['update_glass', 'Update Glass', ['Update Glass on {name}?', 'It restarts when it\'s done.']],
+      ['restart_glass', 'Restart Glass', ['Restart Glass on {name}?', 'Anyone viewing reconnects in a few seconds.']],
+      ['restart_computer', 'Restart computer', ['Restart {name}?', 'Open apps are asked to quit.']],
     ];
 
     /** Signs a command with a passkey (you verify it with your fingerprint, face or PIN). */
@@ -413,8 +486,8 @@
     const actStatus = new Map(); // what the last action on each said
 
     function actionsPanel(c) {
-      const box = document.createElement('div');
-      box.className = 'acts';
+      const box = document.createDocumentFragment();
+      const buttons = [];
       const status = document.createElement('span');
       status.className = 'act-status';
       status.setAttribute('role', 'status');
@@ -425,9 +498,9 @@
         actStatus.set(c.id, text);
         for (const el of document.querySelectorAll('.act-status')) if (el.dataset.actStatus === c.id) el.textContent = text;
       };
-      const go = async (action, arg, question) => {
-        if (question && !confirm(question.replace('{name}', c.name))) return;
-        for (const b of box.querySelectorAll('button')) b.disabled = true;
+      const go = async (action, arg, label, question) => {
+        if (question && !await ask({ title: question[0].replace('{name}', c.name), note: question[1], yes: label })) return;
+        for (const b of buttons) b.disabled = true;
         say('Waiting for your passkey…');
         try {
           const out = await runAction(c, action, arg);
@@ -436,24 +509,24 @@
         } catch (e) {
           say(e.name === 'NotAllowedError' ? 'Cancelled.' : e.message);
         }
-        for (const b of box.querySelectorAll('button')) b.disabled = false;
+        for (const b of buttons) b.disabled = false;
       };
-      for (const [action, label, question] of ACTIONS) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = label;
-        b.addEventListener('click', () => go(action, '', question));
-        box.append(b);
-      }
-      const script = document.createElement('button');
-      script.type = 'button';
-      script.textContent = 'Run a script…';
-      script.addEventListener('click', () => {
-        const name = prompt(`The name of a script in ~/.config/glass/fleet/scripts on ${c.name}:`);
-        if (name) go('run_script', name.trim(), `Run ${name.trim()} on {name}?`);
-      });
-      box.append(script, status);
+      for (const [action, label, question] of ACTIONS) buttons.push(uiButton(label, () => go(action, '', label, question)));
+      buttons.push(uiButton('Run a script…', async () => {
+        const name = await askScript(c);
+        if (name) await go('run_script', name);
+      }));
+      box.append(...buttons, status);
       return box;
+    }
+
+    /** The name of an approved script to run on a computer; its dialog's Run button is the confirmation. */
+    async function askScript(c) {
+      $('script-label').textContent = `The name of a script in ~/.config/glass/fleet/scripts on ${c.name}:`;
+      $('script-title').textContent = `Run a script on ${c.name}`;
+      $('script-name').value = '';
+      const { returnValue } = await $('script').api.open();
+      return returnValue === 'run' ? $('script-name').value.trim() : '';
     }
 
     // A link from `glass fleet manage` (#manage=<computer>.<code>): lets this account run
@@ -561,20 +634,18 @@
     }
     const hasRules = () => policy && (policy.filevault || policy.firewall || policy.glass_current || policy.disk_free_gb || policy.os_min || policy.fresh_hours);
 
+    const policyEl = (name) => $('policy-form').querySelector(`[name="${name}"]`);
+    for (const el of $('policy-form').querySelectorAll('ui-number-input')) el.format = { useGrouping: false, maximumFractionDigits: 0 };
     function fillPolicy() {
-      const f = $('policy-form');
-      for (const el of f.elements) {
-        if (!el.name) continue;
-        if (el.type === 'checkbox') el.checked = Boolean(policy[el.name]);
-        else el.value = policy[el.name] || '';
-      }
+      for (const name of ['filevault', 'firewall', 'glass_current']) policyEl(name).checked = Boolean(policy[name]);
+      for (const name of ['disk_free_gb', 'fresh_hours']) policyEl(name).value = policy[name] || null;
+      $('os-min').value = policy.os_min || '';
     }
     $('policy-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const f = e.target.elements;
       const body = {
-        filevault: f.filevault.checked, firewall: f.firewall.checked, glass_current: f.glass_current.checked,
-        disk_free_gb: Number(f.disk_free_gb.value) || 0, fresh_hours: Number(f.fresh_hours.value) || 0, os_min: f.os_min.value.trim(),
+        filevault: policyEl('filevault').checked === true, firewall: policyEl('firewall').checked === true, glass_current: policyEl('glass_current').checked === true,
+        disk_free_gb: policyEl('disk_free_gb').value || 0, fresh_hours: policyEl('fresh_hours').value || 0, os_min: $('os-min').value.trim(),
       };
       try {
         ({ policy } = await api('/api/account/policy', { method: 'PUT', body }));
@@ -605,7 +676,7 @@
         acts: c.report?.managed ? { build: () => actionsPanel(c), wasOpen: openActs.has(c.id), remember: (on) => (on ? openActs.add(c.id) : openActs.delete(c.id)) } : null,
         href: `/app/#r=${encodeURIComponent(c.key)}`,
         onForget: async () => {
-          if (!confirm(`Take ${c.name} off your account? To add it back, run glass account add on it.`)) return;
+          if (!await ask({ title: `Take ${c.name} off your account?`, note: 'To add it back, run glass account add on it.', yes: 'Take it off' })) return;
           await api(`/api/account/computers/${c.id}`, { method: 'DELETE' }).catch(() => {});
           showMine();
         },
@@ -637,7 +708,7 @@
       say('mine-note', computers.length
         ? 'Signed in on any device, these are here. A computer shows its details once you run `glass fleet on` on it.'
         : 'To add a computer, run `glass account add` on it and open the link here.');
-      $('find').classList.toggle('hidden', computers.length < 4);
+      $('find-input').classList.toggle('hidden', computers.length < 4);
       drawMine();
     }
 
@@ -696,13 +767,13 @@
       const [hostId, hash] = v.split('.');
       const { computers = [] } = account ? await api('/api/account/computers').catch(() => ({})) : {};
       const c = computers.find((x) => x.id === hostId);
-      $('claim-title').textContent = c ? `Open ${c.name} in the Glass app?` : 'Open a computer in the Glass app';
+      $('claim-title').textContent = c ? `Open ${c.name}?` : 'Open a computer';
       if (!account || !c) {
         $('claim-note').textContent = account ? 'That computer isn\'t on this account.' : 'Sign in below first.';
         $('claim-actions').replaceChildren(claimButton(account ? 'OK' : 'Not now', async () => dropGrant(), 'quiet'));
         return;
       }
-      $('claim-note').textContent = `Only if you pressed Connect in the Glass app just now. Your passkey lets that app use ${c.name} for 30 days.`;
+      $('claim-note').textContent = `Only if you just opened ${c.name} in Glass, on this device or another. Your passkey lets that one use it for 30 days.`;
       $('claim-actions').replaceChildren(
         claimButton('Confirm with your passkey', async () => {
           let out;
@@ -714,8 +785,8 @@
           }
           dropGrant();
           grantDone = out.ok
-            ? { title: `${c.name} is opening`, note: 'Go back to the Glass app.' }
-            : { title: `${c.name} didn\'t take that`, note: `${out.message ?? 'It said no.'} Until then, the Glass app takes its access token.` };
+            ? { title: `${c.name} is opening`, note: 'Go back to Glass: it connects by itself.' }
+            : { title: `${c.name} didn\'t take that`, note: `${out.message ?? 'It said no.'} Until then, Glass takes its access token.` };
         }, 'primary'),
         claimButton('Not now', async () => dropGrant(), 'quiet'),
       );
@@ -791,19 +862,15 @@
     }
 
     function claimButton(text, onClick, kind = '') {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = text;
-      if (kind) b.className = kind;
-      b.addEventListener('click', async () => {
-        for (const other of $('claim-actions').querySelectorAll('button')) other.disabled = true;
+      const b = uiButton(text, async () => {
+        lock($('claim-actions'), true, b);
         $('claim-status').textContent = '';
         try {
           await onClick();
         } catch (e) {
           $('claim-status').textContent = e.message;
           if (e.status !== 404) {
-            for (const other of $('claim-actions').querySelectorAll('button')) other.disabled = false;
+            lock($('claim-actions'), false);
             return;
           }
           dropClaim();
@@ -811,7 +878,7 @@
           dropGrant();
         }
         await Promise.all([showClaim(), showMine()]);
-      });
+      }, { kind });
       return b;
     }
 

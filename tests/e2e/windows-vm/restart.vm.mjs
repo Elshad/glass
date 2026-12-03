@@ -65,6 +65,7 @@ test('Restart Glass: the page reconnects by itself', async () => {
   const pid = ps(`(Get-Process glass | Where-Object Path -like '*Programs\\Glass\\bin*').Id`);
   await page.locator('#btn-more').click();
   await page.locator('[role=menuitem]', { hasText: 'Restart Glass' }).click();
+  await page.locator('ui-alert-dialog-close[value="confirm"] button').click();
   // A new host process, then the page live again.
   await expect.poll(() => ps(`(Get-Process glass -EA 0 | Where-Object Path -like '*Programs\\Glass\\bin*').Id`), { timeout: 60_000 }).not.toBe(pid);
   await page.waitForTimeout(8000);
@@ -76,6 +77,7 @@ test('Restart computer: back at the sign-in screen, sign in, back on the desktop
   test.setTimeout(600_000);
   await page.locator('#btn-more').click();
   await page.locator('[role=menuitem]', { hasText: 'Restart computer' }).click();
+  await page.locator('ui-alert-dialog-close[value="confirm"] button').click();
   // Down, then the sign-in host.
   await expect.poll(serving, { timeout: 120_000, intervals: [5000] }).toBe('down');
   await expect.poll(serving, { timeout: 300_000, intervals: [10_000] }).toBe('sign-in');

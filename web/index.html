@@ -11,7 +11,9 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <meta name="theme-color" content="#000000">
   <title>Glass</title>
+  <script type="module" src="vendor/ui-sdk/web.js"></script>
   <style>
+    @layer ui-sdk;
     :root {
       color-scheme: dark;
       --bg: #000;
@@ -23,6 +25,8 @@
       --text: #f2f3f5;
       --text-dim: #a8acb5;
       --accent: #5cb2ff;
+      --danger: #ff7a6e;
+      --sheet-bg: rgb(28 28 32 / 0.92);
       --accent-ink: #04121f;
       --good: #6fdc8c;
       --warn: #f2c14e;
@@ -79,6 +83,11 @@
     #status .card { display: grid; justify-items: center; gap: 6px; padding: 26px 30px 24px; border-radius: 18px; text-align: center; min-width: 240px; }
     #status-title { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
     #status-detail { color: var(--text-dim); font-size: 13px; max-width: 34ch; }
+    #status-action {
+      margin-top: 10px; padding: 10px 18px; border-radius: 10px; background: var(--accent); color: var(--accent-ink);
+      font-weight: 650; text-decoration: none;
+    }
+    #status-action:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
     /* A sheen travelling across a thin glass rail: the one moving thing while waiting. */
     #status .rail {
       position: relative; width: 132px; height: 3px; margin-top: 12px; border-radius: 3px; overflow: hidden;
@@ -104,12 +113,12 @@
       width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 2px solid transparent;
       background: var(--swatch); cursor: pointer; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.3);
     }
-    #draw-palette .swatch[aria-pressed="true"] { border-color: var(--text); }
+    #draw-palette .swatch[data-pressed] { border-color: var(--text); }
     #draw-palette button:not(.swatch) {
       padding: 6px 12px; border: 0; border-radius: 999px; background: var(--surface-hover);
       color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
     }
-    #btn-record[aria-pressed="true"] { color: var(--bad); }
+    #btn-record[data-pressed] { color: var(--bad); }
 
     #hud {
       position: fixed; top: var(--top); left: max(10px, env(safe-area-inset-left));
@@ -158,7 +167,6 @@
       #toolbar button { width: 32px; height: calc(env(titlebar-area-height, 36px) - 6px); }
       #toolbar svg { width: 17px; height: 17px; }
       #btn-hide-toolbar, #toolbar-show { display: none !important; }
-      .panel { top: calc(env(titlebar-area-height, 36px) + 6px); }
     }
     #toolbar-show svg { width: 18px; height: 18px; }
     [data-input="touch"] #toolbar-show { width: 56px; height: 32px; }
@@ -173,68 +181,95 @@
       content: ""; flex: none; align-self: center; width: 1px; height: 20px; margin: 0 5px;
       background: var(--border);
     }
-    /* Phones: each group is one button with its buttons in a dropdown (labelled); a group
+    /* Phones: each group is one button opening a menu of its buttons (labelled); a group
        with a single button shows it directly. Lit while something in it is on. */
     @media (max-width: 640px), (max-height: 500px) and (hover: none) {
       #toolbar { flex-wrap: nowrap; }
       .tb-group + .tb-group::before { margin: 0 2px; }
       .tb-group:not([data-n="1"]) .tb-trigger { display: grid !important; }
-      .tb-group:has(.tb-items [aria-pressed="true"]) .tb-trigger { color: var(--accent); }
-      /* Anchored to the toolbar (fixed, at the right), not the group: a group near the
-         toolbar's left end would push its dropdown off the screen. */
-      .tb-group { position: static; }
-      .tb-group:not([data-n="1"]) .tb-items {
-        display: none; position: absolute; top: calc(100% + 8px); right: 0; z-index: 5;
-        max-width: calc(100vw - 2 * var(--right)); max-height: calc(100dvh - var(--top) - 80px); overflow-y: auto;
-        flex-direction: column; align-items: stretch; gap: 0; min-width: 200px; padding: 6px;
-        border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
-        -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4);
-        transform-origin: top right; animation: open 200ms var(--ease-out);
-      }
-      .tb-group.open .tb-items { display: flex; }
-      .tb-group.open .tb-trigger { background: var(--surface-active); }
-      #toolbar .tb-group:not([data-n="1"]) .tb-items button {
-        display: flex; justify-content: flex-start; gap: 12px; width: auto; height: 44px; padding: 0 12px;
-      }
-      #toolbar .tb-group:not([data-n="1"]) .tb-items button::after {
-        content: attr(data-label); font-size: 15px; white-space: nowrap;
-      }
-      #toolbar .tb-group:not([data-n="1"]) .tb-items button[aria-pressed="true"]::after { content: attr(data-label) " · on"; }
+      .tb-group:not([data-n="1"]) .tb-items { display: none; }
+      .tb-group:has(.tb-items [data-pressed]) .tb-trigger { color: var(--accent); }
     }
+    #group-panel { min-width: 200px; }
+    #draw-palette ui-toggle-group { display: flex; align-items: center; gap: 6px; }
+    #group-panel :is([data-slot="menu-item"], [data-slot="menu-checkbox-item"]) { justify-content: flex-start; gap: 12px; min-height: 44px; padding: 0 12px; box-sizing: border-box; font-size: 15px; }
+    #group-panel svg { flex: none; width: 20px; height: 20px; }
     #toolbar button {
       display: grid; place-items: center; width: 40px; height: 40px; padding: 0;
       border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); cursor: pointer;
       transition: background-color 140ms ease, color 140ms ease;
     }
     #toolbar button:hover { background: var(--surface-hover); }
-    #toolbar button:active, #toolbar button[aria-expanded="true"] { background: var(--surface-active); }
-    #toolbar button[aria-pressed="true"] { color: var(--accent); }
-    #toolbar button:focus-visible, #toolbar-show:focus-visible, #thumbs button:focus-visible, #thumbs-show:focus-visible, .panel button:focus-visible, .toast button:focus-visible, #zoom-pill button:focus-visible {
+    #toolbar button:active, #toolbar button[data-open] { background: var(--surface-active); }
+    #toolbar button[data-pressed] { color: var(--accent); }
+    #toolbar button:focus-visible, #toolbar-show:focus-visible, #thumbs button:focus-visible, #thumbs-show:focus-visible, .panel button:focus-visible, .panel [data-slot]:focus-visible, .toast button:focus-visible, #zoom-pill button:focus-visible {
       outline: 2px solid var(--accent); outline-offset: -2px;
     }
     #toolbar svg { width: 20px; height: 20px; }
 
+    /* Menus and popovers from the toolbar, placed under it by ui-sdk. */
     .panel {
-      position: fixed; top: calc(var(--top) + 56px); right: var(--right);
       min-width: 252px; max-width: min(320px, calc(100vw - 20px)); padding: 6px; border-radius: var(--radius);
+      color: var(--text); font: inherit;
       /* Long menus scroll instead of running off a short screen. */
-      max-height: calc(100dvh - var(--top) - 66px); overflow-y: auto; overscroll-behavior: contain;
-      transform-origin: top right; animation: open 220ms var(--ease-out);
+      max-height: calc(var(--available-height, 100dvh) - 10px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
+      transform-origin: var(--transform-origin, top right); animation: open 220ms var(--ease-out);
     }
+    .panel:focus { outline: none; }
     @keyframes open { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
-    .panel button {
-      display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%;
-      padding: 10px 12px; border: 0; border-radius: var(--radius-sm); background: transparent;
-      color: var(--text); font: inherit; text-align: left; cursor: pointer;
+    .panel :is([data-slot="menu-item"], [data-slot="menu-checkbox-item"], [data-slot="menu-radio-item"], [data-slot="menu-trigger"]) {
+      display: flex; justify-content: space-between; align-items: center; gap: 16px;
+      padding: 10px 12px; border-radius: var(--radius-sm); outline: none; cursor: pointer;
     }
-    .panel button:hover { background: var(--surface-hover); }
-    .panel button[aria-checked="true"] { background: rgb(92 178 255 / 0.12); }
-    .panel button[aria-checked="true"] .meta { color: var(--accent); }
-    .panel button:disabled { cursor: default; color: var(--text-dim); }
-    .panel button:disabled:hover { background: transparent; }
+    .panel [data-highlighted], .panel [data-slot="menu-trigger"][data-open] { background: var(--surface-hover); }
+    .panel [data-checked] { background: rgb(92 178 255 / 0.12); }
+    .panel [data-checked][data-highlighted] { background: rgb(92 178 255 / 0.2); }
+    .panel [data-checked] .meta { color: var(--accent); }
+    .panel .text { display: flex; flex: 1; min-width: 0; justify-content: space-between; align-items: baseline; gap: 16px; }
+    .panel .danger { color: var(--danger); }
+    .panel .danger .meta { color: var(--text-dim); }
+
+    /* Phones: settings come up in a sheet from the bottom instead of a menu. */
+    #sheet ui-drawer-backdrop { background: rgb(0 0 0 / 0.4); }
+    #sheet-content {
+      display: flex; flex-direction: column; width: 100%; max-height: 88dvh; box-sizing: border-box;
+      padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; border-bottom: 0;
+      color: var(--text); background: var(--sheet-bg);
+    }
+    #sheet-content:focus { outline: none; }
+    #sheet .grip { flex: none; width: 36px; height: 5px; margin: 0 auto 12px; border-radius: 3px; background: rgb(255 255 255 / 0.3); }
+    #sheet-title { flex: none; margin: 0 4px 12px; font-size: 18px; font-weight: 600; }
+    #sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+    #sheet .group { margin-bottom: 16px; border-radius: 14px; background: rgb(255 255 255 / 0.07); overflow: hidden; }
+    #sheet .heading { margin: 4px 4px 8px; color: var(--text-dim); font-size: 13px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
+    #sheet .note { margin: -8px 4px 16px; color: var(--text-dim); font-size: 13px; line-height: 1.4; }
+    #sheet .row { display: flex; align-items: center; gap: 14px; min-height: 54px; padding: 10px 14px; box-sizing: border-box; }
+    #sheet .row + .row { border-top: 1px solid var(--border); }
+    #sheet .row .text { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+    #sheet ui-field-label, #sheet .row .label { font-size: 16px; }
+    #sheet ui-field-description, #sheet .row .meta { display: block; color: var(--text-dim); font-size: 13px; line-height: 1.35; }
+    #sheet :is(ui-field-description, .meta)::first-letter { text-transform: uppercase; }
+    #sheet button.row { width: 100%; border: 0; background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+    #sheet button.row:active { background: var(--surface-active); }
+    #sheet button.row:disabled { color: var(--text-dim); }
+    #sheet button.row.danger .label { color: var(--danger); }
+    #sheet ui-switch {
+      position: relative; display: inline-block; flex: none; width: 51px; height: 31px; border-radius: 16px;
+      background: rgb(255 255 255 / 0.22); cursor: pointer; transition: background-color 180ms ease;
+    }
+    #sheet ui-switch[data-checked] { background: var(--accent); }
+    #sheet ui-switch-thumb {
+      position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%;
+      background: #fff; box-shadow: 0 2px 4px rgb(0 0 0 / 0.3); transition: transform 180ms var(--ease-out);
+    }
+    #sheet ui-switch[data-checked] ui-switch-thumb { transform: translateX(20px); }
+    #sheet :is(ui-switch, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .panel [data-disabled] { cursor: default; color: var(--text-dim); }
+    .panel [data-disabled][data-highlighted] { background: transparent; }
     .panel .meta { color: var(--text-dim); font-size: 12px; white-space: nowrap; }
-    .panel .note { margin: 2px 12px 8px; max-width: 34ch; color: var(--text-dim); font-size: 12px; line-height: 1.45; }
-    .panel hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--border); }
+    .panel .note, .panel [data-slot="menu-group-label"] { margin: 2px 12px 8px; max-width: 34ch; color: var(--text-dim); font-size: 12px; line-height: 1.45; }
+    .panel [data-slot="menu-group-label"] { margin-top: 8px; }
+    .panel [data-slot="menu-separator"] { margin: 4px 6px; border-top: 1px solid var(--border); }
 
     #zoom-pill {
       position: fixed; left: 50%; top: var(--top); transform: translateX(-50%);
@@ -260,13 +295,16 @@
     .toast {
       display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box;
       padding: 10px 8px 10px 14px; border-radius: var(--radius);
-      animation: rise 300ms var(--ease-out);
-      transition: opacity 180ms ease, transform 180ms ease;
+      translate: var(--toast-swipe-x, 0px) var(--toast-swipe-y, 0px);
+      transition: opacity 180ms ease, transform 300ms var(--ease-out);
     }
-    .toast.leaving { opacity: 0; transform: translateY(6px); }
+    .toast[data-starting-style] { opacity: 0; transform: translateY(10px); }
+    .toast[data-ending-style] { opacity: 0; transform: translateY(6px); }
+    .toast[data-swiping] { transition: none; }
     @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+    .toast .icon-slot { display: contents; }
     .toast .icon { flex: none; width: 18px; height: 18px; color: var(--accent); }
-    .toast.error .icon { color: var(--bad); }
+    .toast[data-type="error"] .icon { color: var(--bad); }
     .toast .text {
       flex: 1; min-width: 0; overflow: hidden; line-height: 1.35;
       display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere;
@@ -289,6 +327,24 @@
     }
     .toast .close:hover { background: var(--surface-hover); color: var(--text); }
     .toast .close svg { width: 14px; height: 14px; }
+
+    /* Confirmations (ui-sdk's confirm(), rendered by the overlay host). */
+    [data-slot="alert-dialog-content"]::backdrop { background: rgb(0 0 0 / 0.45); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+    [data-slot="alert-dialog-content"] {
+      position: fixed; inset: 0; margin: auto; height: fit-content;
+      width: min(380px, calc(100vw - 32px)); box-sizing: border-box; padding: 20px; border-radius: 18px;
+      background: var(--surface-solid); border: 1px solid var(--border); box-shadow: var(--shadow); color: var(--text);
+      animation: rise 220ms var(--ease-out);
+    }
+    [data-slot="alert-dialog-title"] { margin: 0; font-size: 16px; font-weight: 650; }
+    [data-slot="alert-dialog-description"] { margin: 6px 0 0; color: var(--text-dim); line-height: 1.45; }
+    [data-slot="alert-dialog-content"] > div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+    [data-slot="alert-dialog-content"] button {
+      padding: 8px 14px; border: 0; border-radius: var(--radius-sm); background: var(--surface-hover);
+      color: var(--text); font: inherit; cursor: pointer;
+    }
+    ui-alert-dialog-close[value="confirm"] button { background: var(--accent); color: var(--accent-ink); font-weight: 650; }
+    [data-slot="alert-dialog-content"] button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
     #auth {
       position: fixed; inset: 0; display: grid; place-items: center; padding: 16px;
@@ -364,13 +420,13 @@
     }
     /* File browser: a sheet over the screen (bottom sheet on a phone). */
     #files {
-      position: fixed; z-index: 30; top: calc(var(--top) + 56px); right: var(--right);
+      position: fixed; z-index: 30; inset: calc(var(--top) + 56px) var(--right) auto auto; margin: 0; padding: 0; color: var(--text);
       width: min(620px, calc(100vw - 20px)); height: min(70dvh, 640px); box-sizing: border-box;
       display: grid; grid-template-rows: auto auto 1fr auto auto; border-radius: 18px; overflow: hidden;
       transform-origin: top right; animation: open 220ms var(--ease-out);
     }
     @media (max-width: 560px) {
-      #files { top: auto; bottom: 0; right: 0; width: 100vw; height: 82dvh; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+      #files { inset: auto 0 0 auto; width: 100vw; height: 82dvh; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }
     }
     #files header { display: flex; align-items: center; gap: 6px; padding: 12px 10px 4px 14px; min-width: 0; }
     #files .crumbs { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; font-size: 15px; }
@@ -394,7 +450,7 @@
     #files .act { display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; border: 0; border-radius: 9px; background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
     #files .act:hover:not(:disabled) { background: var(--surface-hover); }
     #files .act:disabled { color: var(--text-dim); opacity: 0.55; cursor: default; }
-    #files .act[aria-pressed="true"] { color: var(--accent); }
+    #files .act[data-pressed] { color: var(--accent); }
     #files .act.primary:not(:disabled) { background: var(--accent); color: var(--accent-ink); font-weight: 650; }
     #files .scroll { position: relative; overflow-y: auto; overscroll-behavior: contain; outline: none; contain: strict; }
     #files .spacer { position: relative; }
@@ -467,7 +523,7 @@
     #chat-panel .chat-log span { overflow-wrap: anywhere; }
     #chat-panel .chat-form { display: flex; gap: 6px; }
     #chat-panel .chat-form input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: rgb(0 0 0 / 0.35); color: var(--text); font: inherit; -webkit-user-select: text; user-select: text; }
-    #chat-panel .chat-form button { width: auto; padding: 8px 12px; background: var(--accent); color: var(--accent-ink); font-weight: 650; justify-content: center; }
+    #chat-panel .chat-form button { padding: 8px 12px; border: 0; border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 650; cursor: pointer; }
     #chat-panel .chat-form button:hover { background: var(--accent); filter: brightness(1.08); }
     /* An agent at work (glass mcp): status top left, its questions below, a marker where it points. */
     #agent-dock {
@@ -482,9 +538,9 @@
       display: flex; align-items: flex-start; gap: 4px; padding: 4px 4px 4px 12px; border-radius: var(--radius);
       max-width: 100%; box-sizing: border-box; font-size: 13px;
     }
-    #agent-bar details { flex: 1; min-width: 0; padding: 7px 0; }
-    #agent-bar summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
-    #agent-bar summary::-webkit-details-marker { display: none; }
+    #agent-details { flex: 1; min-width: 0; }
+    #agent-bar #agent-summary { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 0; text-align: left; background: transparent; }
+    #agent-bar #agent-summary:hover { background: transparent; }
     #agent-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #agent-bar .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: agent-breathe 1.6s ease-in-out infinite; }
     #agent-bar[data-state="paused"] .dot { background: var(--warn); animation: none; }
@@ -516,7 +572,7 @@
     .agent-ask button.primary { background: var(--accent); color: var(--accent-ink); font-weight: 650; }
     .agent-ask .row.choices { justify-content: flex-start; }
     .agent-ask button.choice { min-width: 56px; font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
-    .agent-ask .row.choices button:last-child { margin-left: auto; }
+    .agent-ask .row.choices > :last-child button { margin-left: auto; }
     #agent-marker {
       position: fixed; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 50%;
       border: 2px solid var(--accent); box-shadow: 0 0 0 2px rgb(0 0 0 / 0.35); pointer-events: none;
@@ -606,6 +662,7 @@
     <div class="card glass">
       <div id="status-title">Connecting</div>
       <div id="status-detail"></div>
+      <a id="status-action" class="hidden" target="_blank" rel="opener"></a>
       <div class="rail" aria-hidden="true"></div>
     </div>
   </div>
@@ -615,137 +672,157 @@
     <strong>Keyboard and mouse mode</strong>
     <span>Drag to move the pointer · tap to click · two fingers to scroll</span>
     <span>The picture is paused on this device.</span>
-    <button id="pad-exit" type="button">Show the screen</button>
+    <ui-button><button id="pad-exit" type="button">Show the screen</button></ui-button>
   </div>
   <div id="remote-cursor" class="hidden" aria-hidden="true"></div>
   <div id="tp-cursor" class="hidden" aria-hidden="true"><svg viewBox="0 0 16 24"><path d="M1 1v19l5-5 3.5 7.5 3-1.4L9 13.6h7z" fill="#000" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg></div>
   <nav id="toolbar" class="glass" aria-label="Glass controls">
     <div class="tb-group" id="tb-machines" role="group" aria-label="Machines and displays">
-      <button class="tb-trigger" type="button" title="Machines and displays" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button>
+      <ui-menu-trigger for="group-menu" payload="tb-machines"><button class="tb-trigger" type="button" title="Machines and displays"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button></ui-menu-trigger>
       <div class="tb-items">
-        <button id="btn-machines" title="Machines" aria-haspopup="true" aria-expanded="false">
+        <ui-menu-trigger for="machines-menu"><button id="btn-machines" type="button" title="Machines">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="13" height="9" rx="1.5"/><rect x="9" y="12" width="13" height="9" rx="1.5"/></svg>
-        </button>
-        <button id="btn-displays" title="Displays" aria-haspopup="true" aria-expanded="false">
+        </button></ui-menu-trigger>
+        <ui-menu-trigger for="displays-menu"><button id="btn-displays" type="button" title="Displays">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
-        </button>
+        </button></ui-menu-trigger>
       </div>
     </div>
     <div class="tb-group" id="tb-input" role="group" aria-label="Input">
-      <button class="tb-trigger" type="button" title="Input" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
+      <ui-menu-trigger for="group-menu" payload="tb-input"><button class="tb-trigger" type="button" title="Input"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button></ui-menu-trigger>
       <div class="tb-items">
-        <button id="btn-keyboard" title="Keyboard">
+        <ui-button><button id="btn-keyboard" type="button" title="Keyboard">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
-        </button>
-        <button id="btn-trackpad" title="Trackpad mode" aria-pressed="false" class="hidden">
+        </button></ui-button>
+        <ui-toggle><button id="btn-trackpad" type="button" title="Trackpad mode" class="hidden">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 15h18M12 15v5"/></svg>
-        </button>
-        <button id="btn-shortcuts" title="Mac shortcuts" aria-haspopup="true" aria-expanded="false">
+        </button></ui-toggle>
+        <ui-menu-trigger for="shortcuts-menu"><button id="btn-shortcuts" type="button" title="Mac shortcuts">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6z"/></svg>
-        </button>
+        </button></ui-menu-trigger>
       </div>
     </div>
     <div class="tb-group" id="tb-sound" role="group" aria-label="Sound">
-      <button class="tb-trigger" type="button" title="Sound" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
+      <ui-menu-trigger for="group-menu" payload="tb-sound"><button class="tb-trigger" type="button" title="Sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button></ui-menu-trigger>
       <div class="tb-items">
-        <button id="btn-audio" title="Audio" class="hidden">
+        <ui-button><button id="btn-audio" type="button" title="Audio" class="hidden">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path id="audio-waves" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
-        </button>
-        <button id="btn-mic" title="Microphone" class="hidden" aria-pressed="false">
+        </button></ui-button>
+        <ui-toggle><button id="btn-mic" type="button" title="Microphone" class="hidden">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-        </button>
+        </button></ui-toggle>
       </div>
     </div>
     <div class="tb-group" id="tb-files" role="group" aria-label="Files">
-      <button class="tb-trigger" type="button" title="Files" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+      <ui-menu-trigger for="group-menu" payload="tb-files"><button class="tb-trigger" type="button" title="Files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button></ui-menu-trigger>
       <div class="tb-items">
-        <button id="btn-upload" title="Send files to the computer">
+        <ui-button><button id="btn-upload" type="button" title="Send files to the computer">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
-        </button>
-        <button id="btn-download" title="Get files from the computer">
+        </button></ui-button>
+        <ui-button><button id="btn-download" type="button" title="Get files from the computer">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
-        </button>
-        <button id="btn-files" title="Files on the computer" class="hidden" aria-haspopup="dialog" aria-expanded="false">
+        </button></ui-button>
+        <ui-dialog-trigger for="files-dialog"><button id="btn-files" type="button" title="Files on the computer" class="hidden">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-        </button>
+        </button></ui-dialog-trigger>
       </div>
     </div>
     <div class="tb-group" id="tb-together" role="group" aria-label="Together">
-      <button class="tb-trigger" type="button" title="Together" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg></button>
+      <ui-menu-trigger for="group-menu" payload="tb-together"><button class="tb-trigger" type="button" title="Together"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg></button></ui-menu-trigger>
       <div class="tb-items">
-        <button id="btn-draw" title="Draw on the screen" aria-pressed="false">
+        <ui-toggle><button id="btn-draw" type="button" title="Draw on the screen">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
-        </button>
-        <button id="btn-record" title="Record on the host" aria-pressed="false" class="hidden">
+        </button></ui-toggle>
+        <ui-toggle><button id="btn-record" type="button" title="Record on the host" class="hidden">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle id="record-dot" cx="12" cy="12" r="4" fill="currentColor"/></svg>
-        </button>
+        </button></ui-toggle>
       </div>
     </div>
     <div class="tb-group" id="tb-tools" role="group" aria-label="Tools">
-      <button class="tb-trigger" type="button" title="Tools" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg></button>
+      <ui-menu-trigger for="group-menu" payload="tb-tools"><button class="tb-trigger" type="button" title="Tools"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg></button></ui-menu-trigger>
       <div class="tb-items">
-        <button id="btn-terminal" title="Terminal" aria-pressed="false" class="hidden">
+        <ui-toggle><button id="btn-terminal" type="button" title="Terminal" class="hidden">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>
-        </button>
-        <button id="btn-ports" title="Forwarded ports" aria-haspopup="true" aria-expanded="false" class="hidden">
+        </button></ui-toggle>
+        <ui-menu-trigger for="ports-menu"><button id="btn-ports" type="button" title="Forwarded ports" class="hidden">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>
-        </button>
+        </button></ui-menu-trigger>
       </div>
     </div>
     <div class="tb-group" id="tb-view" role="group" aria-label="View">
-      <button class="tb-trigger" type="button" title="View" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button>
+      <ui-menu-trigger for="group-menu" payload="tb-view"><button class="tb-trigger" type="button" title="View"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></ui-menu-trigger>
       <div class="tb-items">
-        <button id="btn-device" title="This device" aria-haspopup="true" aria-expanded="false">
+        <ui-menu-trigger for="device-menu"><button id="btn-device" type="button" title="This device">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-        </button>
-        <button id="btn-fullscreen" title="Fullscreen (Ctrl+Shift+F)">
+        </button></ui-menu-trigger>
+        <ui-button><button id="btn-fullscreen" type="button" title="Fullscreen (Ctrl+Shift+F)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
-        </button>
-        <button id="btn-more" title="More" aria-haspopup="true" aria-expanded="false">
+        </button></ui-button>
+        <ui-menu-trigger for="more-menu"><button id="btn-more" type="button" title="More">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>
-        </button>
+        </button></ui-menu-trigger>
       </div>
     </div>
     <div class="tb-group" id="tb-hide">
       <div class="tb-items">
-        <button id="btn-hide-toolbar" title="Hide toolbar">
+        <ui-button><button id="btn-hide-toolbar" type="button" title="Hide toolbar">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>
-        </button>
+        </button></ui-button>
       </div>
     </div>
   </nav>
-  <button id="toolbar-show" class="glass hidden" type="button" title="Show toolbar" aria-label="Show toolbar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+  <ui-button><button id="toolbar-show" class="glass hidden" type="button" title="Show toolbar" aria-label="Show toolbar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button></ui-button>
 
-  <div id="machines-panel" class="panel glass hidden" role="menu" aria-label="Machines"></div>
-  <div id="displays-panel" class="panel glass hidden" role="menu" aria-label="Displays"></div>
-  <div id="shortcuts-panel" class="panel glass hidden" role="menu" aria-label="Mac shortcuts"></div>
-  <div id="more-panel" class="panel glass hidden" role="menu" aria-label="Computer"></div>
-  <div id="ports-panel" class="panel glass hidden" role="menu" aria-label="Forwarded ports"></div>
-  <div id="device-panel" class="panel glass hidden" role="menu" aria-label="This device"></div>
+  <ui-menu id="group-menu" modal="false"><ui-menu-content id="group-panel" class="panel glass" aria-label="Toolbar group" anchor="#toolbar" side="bottom" align="end" side-offset="8" collision-padding="10" hidden></ui-menu-content></ui-menu>
+  <ui-menu id="machines-menu" modal="false"><ui-menu-content id="machines-panel" class="panel glass" aria-label="Machines" anchor="#toolbar" side="bottom" align="end" side-offset="8" collision-padding="10" hidden></ui-menu-content></ui-menu>
+  <ui-menu id="displays-menu" modal="false"><ui-menu-content id="displays-panel" class="panel glass" aria-label="Displays" anchor="#toolbar" side="bottom" align="end" side-offset="8" collision-padding="10" hidden></ui-menu-content></ui-menu>
+  <ui-menu id="shortcuts-menu" modal="false"><ui-menu-content id="shortcuts-panel" class="panel glass" aria-label="Mac shortcuts" anchor="#toolbar" side="bottom" align="end" side-offset="8" collision-padding="10" hidden></ui-menu-content></ui-menu>
+  <ui-menu id="more-menu" modal="false"><ui-menu-content id="more-panel" class="panel glass" aria-label="Computer" data-sheet-title="More" anchor="#toolbar" side="bottom" align="end" side-offset="8" collision-padding="10" hidden></ui-menu-content></ui-menu>
+  <ui-menu id="ports-menu" modal="false"><ui-menu-content id="ports-panel" class="panel glass" aria-label="Forwarded ports" anchor="#toolbar" side="bottom" align="end" side-offset="8" collision-padding="10" hidden></ui-menu-content></ui-menu>
+  <ui-menu id="device-menu" modal="false"><ui-menu-content id="device-panel" class="panel glass" aria-label="This device" anchor="#toolbar" side="bottom" align="end" side-offset="8" collision-padding="10" hidden></ui-menu-content></ui-menu>
   <section id="terminal" class="glass hidden" aria-label="Terminal">
     <div id="terminal-grip" role="separator" aria-orientation="horizontal" aria-label="Resize terminal" title="Drag to resize"></div>
-    <header><span>Terminal</span><button id="terminal-full" type="button" aria-pressed="false">Full screen</button><button id="terminal-end" type="button">End shell</button><button id="terminal-close" type="button">Hide</button></header>
+    <header><span>Terminal</span><ui-toggle><button id="terminal-full" type="button">Full screen</button></ui-toggle><ui-button><button id="terminal-end" type="button">End shell</button></ui-button><ui-button><button id="terminal-close" type="button">Hide</button></ui-button></header>
     <div id="terminal-screen"></div>
   </section>
   <div id="agent-dock">
   <div id="agent-bar" class="glass hidden" role="status" aria-live="polite">
-    <details>
-      <summary><span class="dot" aria-hidden="true"></span><span id="agent-label">Agent working</span></summary>
-      <ol id="agent-recent" aria-label="Agent's recent steps"></ol>
-    </details>
-    <button id="agent-pause" type="button">Pause</button>
-    <button id="agent-stop" type="button">Stop</button>
+    <ui-collapsible id="agent-details">
+      <ui-collapsible-trigger><button id="agent-summary" type="button"><span class="dot" aria-hidden="true"></span><span id="agent-label">Agent working</span></button></ui-collapsible-trigger>
+      <ui-collapsible-panel hidden><ol id="agent-recent" aria-label="Agent's recent steps"></ol></ui-collapsible-panel>
+    </ui-collapsible>
+    <ui-button><button id="agent-pause" type="button">Pause</button></ui-button>
+    <ui-button><button id="agent-stop" type="button">Stop</button></ui-button>
   </div>
   <div id="agent-asks"></div>
   </div>
   <div id="agent-marker" class="hidden" aria-hidden="true"></div>
   <nav id="thumbs" class="glass hidden" aria-label="Display previews">
     <div id="thumbs-list"></div>
-    <button id="thumbs-hide" type="button" title="Hide previews" aria-label="Hide previews"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+    <ui-button><button id="thumbs-hide" type="button" title="Hide previews" aria-label="Hide previews"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button></ui-button>
   </nav>
-  <button id="thumbs-show" class="glass hidden" type="button" title="Show display previews" aria-label="Show display previews"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="6" height="10" rx="1"/><rect x="9" y="7" width="6" height="10" rx="1"/><rect x="16" y="7" width="6" height="10" rx="1"/></svg></button>
-  <div id="zoom-pill" class="glass hidden"><span id="zoom-level">1×</span><button id="zoom-reset" type="button">Reset</button></div>
-  <div id="toasts" aria-live="polite"></div>
+  <ui-button><button id="thumbs-show" class="glass hidden" type="button" title="Show display previews" aria-label="Show display previews"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="6" height="10" rx="1"/><rect x="9" y="7" width="6" height="10" rx="1"/><rect x="16" y="7" width="6" height="10" rx="1"/></svg></button></ui-button>
+  <div id="zoom-pill" class="glass hidden"><span id="zoom-level">1×</span><ui-button><button id="zoom-reset" type="button">Reset</button></ui-button></div>
+  <ui-toast-region id="toasts" side="bottom" align="center" max-visible="5" expanded aria-label="Notifications">
+    <template>
+      <ui-toast class="toast glass">
+        <span class="icon-slot"></span>
+        <ui-toast-title class="text"></ui-toast-title>
+        <progress max="1" hidden></progress>
+        <ui-toast-action><button class="action" type="button"></button></ui-toast-action>
+        <ui-toast-close><button class="close" type="button" aria-label="Dismiss"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></ui-toast-close>
+      </ui-toast>
+    </template>
+  </ui-toast-region>
+  <ui-drawer id="sheet">
+    <ui-drawer-backdrop hidden></ui-drawer-backdrop>
+    <ui-drawer-content id="sheet-content" class="glass" initial-focus="content" hidden>
+      <div class="grip" aria-hidden="true"></div>
+      <ui-drawer-title id="sheet-title"></ui-drawer-title>
+      <div id="sheet-body"></div>
+    </ui-drawer-content>
+  </ui-drawer>
+  <ui-overlay-host></ui-overlay-host>
   <input id="file-input" type="file" multiple class="hidden">
 
   <div id="auth" class="hidden">
@@ -754,15 +831,15 @@
       <h1>Sign in to this computer</h1>
       <p>This device isn't on the same Tailscale account as this computer. Ask its owner to run <code>glass link</code> on it and send you the link, or to give you the token from <code>glass token</code>.</p>
       <p id="auth-error" class="error hidden" role="alert">That token didn't work. Check it and try again.</p>
-      <input name="token" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Access token" aria-label="Access token" required>
-      <button type="submit">Connect</button>
+      <ui-input><input name="token" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Access token" aria-label="Access token" required></ui-input>
+      <ui-button><button type="submit">Connect</button></ui-button>
       <a id="sso" class="sso hidden" href="sso/start">Sign in with your organization</a>
       <div id="ldap" class="ldap hidden">
         <p>Or sign in with your directory account.</p>
-        <input name="ldap-user" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="Username" aria-label="Directory username">
-        <input name="ldap-password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Directory password">
+        <ui-input><input name="ldap-user" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="Username" aria-label="Directory username"></ui-input>
+        <ui-input><input name="ldap-password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Directory password"></ui-input>
         <p id="ldap-error" class="error hidden" role="alert"></p>
-        <button type="button" id="ldap-submit">Sign in</button>
+        <ui-button><button type="button" id="ldap-submit">Sign in</button></ui-button>
       </div>
     </form>
   </div>

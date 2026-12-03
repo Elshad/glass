@@ -5,6 +5,11 @@
 // scrolling never reads layout.
 
 import { droppedFiles } from './device.js';
+import { confirm } from './vendor/ui-sdk/web/alert-dialog.js';
+import { onPress, setPressed } from './ui.js';
+import './vendor/ui-sdk/web/dialog.js';
+import './vendor/ui-sdk/web/input.js';
+import './vendor/ui-sdk/web/button.js';
 
 const VIEW_KEY = 'glass.filesView'; // 'list' or 'grid'
 const ROW = 48; // list row height (px)
@@ -139,37 +144,43 @@ export function folderRequests() {
 export function createFiles({ control, toast, upload, download, rawUrl, log }) {
   const button = document.getElementById('btn-files');
   let trashName = 'Trash';
-  const sheet = document.createElement('section');
+  const dialog = document.createElement('ui-dialog');
+  dialog.id = 'files-dialog';
+  dialog.setAttribute('modal', 'false');
+  dialog.setAttribute('close-on-outside-press', '');
+  const sheet = document.createElement('ui-dialog-content');
   sheet.id = 'files';
-  sheet.className = 'glass hidden';
-  sheet.setAttribute('role', 'dialog');
+  sheet.className = 'glass';
+  sheet.hidden = true;
   sheet.setAttribute('aria-label', 'Files');
+  sheet.setAttribute('initial-focus', '.scroll');
   sheet.innerHTML = `
     <header>
       <nav class="crumbs" aria-label="Folder"></nav>
-      <button type="button" class="act mkdir" title="New folder">${svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10.5v5M9.5 13h5"/>')}</button>
-      <button type="button" class="act view" title="Grid view" aria-pressed="false">${svg('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>')}</button>
-      <button type="button" class="close" title="Close" aria-label="Close">${svg('<path d="M6 6l12 12M18 6 6 18"/>')}</button>
+      <ui-button><button type="button" class="act mkdir" title="New folder" aria-label="New folder">${svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10.5v5M9.5 13h5"/>')}</button></ui-button>
+      <ui-toggle><button type="button" class="act view" title="Grid view" aria-label="Grid view">${svg('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>')}</button></ui-toggle>
+      <ui-dialog-close><button type="button" class="close" title="Close" aria-label="Close">${svg('<path d="M6 6l12 12M18 6 6 18"/>')}</button></ui-dialog-close>
     </header>
     <div class="bar">
       <div class="quick" role="group" aria-label="Places"></div>
-      <label class="search">${svg('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>')}<input type="search" placeholder="Filter" aria-label="Filter this folder" autocomplete="off" spellcheck="false"></label>
-      <button type="button" class="act upload" title="Upload here">${svg('<path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>')}<span>Upload</span></button>
+      <label class="search">${svg('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>')}<ui-input><input type="search" placeholder="Filter" aria-label="Filter this folder" autocomplete="off" spellcheck="false"></ui-input></label>
+      <ui-button><button type="button" class="act upload" title="Upload here">${svg('<path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>')}<span>Upload</span></button></ui-button>
     </div>
     <div class="scroll" tabindex="0" role="listbox" aria-label="Files"><div class="spacer"></div><p class="empty hidden"></p></div>
-    <form class="prompt hidden"><label></label><input autocomplete="off" spellcheck="false" required><button type="submit">OK</button><button type="button" class="cancel">Cancel</button></form>
+    <form class="prompt hidden"><label for="files-name"></label><ui-input><input id="files-name" autocomplete="off" spellcheck="false" required></ui-input><ui-button><button type="submit">OK</button></ui-button><ui-button><button type="button" class="cancel">Cancel</button></ui-button></form>
     <footer>
       <span class="status"></span>
       <span class="actions">
-        <button type="button" class="act rename" disabled>Rename</button>
-        <button type="button" class="act trash" disabled>Move to Trash</button>
-        <button type="button" class="act zip hidden" title="Download this folder as a zip">Download</button>
-        <button type="button" class="act open primary" disabled>Download</button>
+        <ui-button><button type="button" class="act rename" disabled>Rename</button></ui-button>
+        <ui-button><button type="button" class="act trash" disabled>Move to Trash</button></ui-button>
+        <ui-button><button type="button" class="act zip hidden" title="Download this folder as a zip">Download</button></ui-button>
+        <ui-button><button type="button" class="act open primary" disabled>Download</button></ui-button>
       </span>
     </footer>
     <div class="drop hidden">${svg('<path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>')}<span></span></div>
     <input type="file" multiple class="hidden picker">`;
-  document.body.append(sheet);
+  dialog.append(sheet);
+  document.body.append(dialog);
   const $ = (sel) => sheet.querySelector(sel);
   const crumbs = $('.crumbs');
   const quick = $('.quick');
@@ -214,22 +225,11 @@ export function createFiles({ control, toast, upload, download, rawUrl, log }) {
 
   // ---- Open, close, navigate ----
 
-  const isOpen = () => !sheet.classList.contains('hidden');
-  function setOpen(open) {
-    sheet.classList.toggle('hidden', !open);
-    button.setAttribute('aria-expanded', String(open));
-    if (open) {
-      go(path);
-      scroll.focus({ preventScroll: true });
-    } else {
-      closePrompt();
-    }
-  }
-  button.addEventListener('click', (e) => {
-    e.preventDefault();
-    setOpen(!isOpen());
+  const isOpen = () => dialog.open;
+  dialog.addEventListener('openchange', (e) => {
+    if (e.detail.value) go(path);
+    else closePrompt();
   });
-  $('.close').addEventListener('click', () => setOpen(false));
 
   function go(p) {
     const req = folders.go(p);
@@ -401,9 +401,9 @@ export function createFiles({ control, toast, upload, download, rawUrl, log }) {
       control({ t: 'filesRename', path: join(path, e.name), name });
     });
   });
-  trashButton.addEventListener('click', () => {
+  trashButton.addEventListener('click', async () => {
     const e = shown[selected];
-    if (!e || !confirm(`Move “${e.name}” to the ${trashName}?`)) return;
+    if (!e || !(await confirm({ title: `Move “${e.name}” to the ${trashName}?`, confirmLabel: `Move to ${trashName}`, cancelLabel: 'Cancel' }))) return;
     folders.changed();
     control({ t: 'filesTrash', path: join(path, e.name) });
   });
@@ -411,7 +411,7 @@ export function createFiles({ control, toast, upload, download, rawUrl, log }) {
     folders.changed();
     control({ t: 'filesMkdir', path, name });
   }));
-  viewButton.addEventListener('click', () => {
+  onPress(viewButton, () => {
     view = view === 'grid' ? 'list' : 'grid';
     storage((s) => s.setItem(VIEW_KEY, view));
     setView();
@@ -419,8 +419,7 @@ export function createFiles({ control, toast, upload, download, rawUrl, log }) {
   });
   function setView() {
     sheet.dataset.view = view;
-    viewButton.setAttribute('aria-pressed', String(view === 'grid'));
-    viewButton.title = view === 'grid' ? 'List view' : 'Grid view';
+    setPressed(viewButton, view === 'grid');
   }
   setView();
 
@@ -496,22 +495,22 @@ export function createFiles({ control, toast, upload, download, rawUrl, log }) {
     if (!path) return;
     go(path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
   }
-  for (const type of ['keydown', 'keyup', 'keypress']) {
-    // Typing here is for the browser, not the remote keyboard.
-    sheet.addEventListener(type, (e) => e.stopPropagation());
-  }
+  // Escape closes the name prompt, then clears the filter, before it closes the sheet. In the
+  // capture phase, so the dialog doesn't hear the ones that don't close it.
+  sheet.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (e.target === promptInput) closePrompt();
+    else if (search.value) {
+      search.value = '';
+      applyFilter();
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+    scroll.focus({ preventScroll: true });
+  }, true);
   sheet.addEventListener('keydown', (e) => {
     const inPrompt = e.target === promptInput;
     const inSearch = e.target === search;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      if (inPrompt) closePrompt();
-      else if (search.value) {
-        search.value = '';
-        applyFilter();
-      } else setOpen(false);
-      return;
-    }
     if (inPrompt) return;
     const cols = perRow();
     const move = (d) => {
@@ -552,9 +551,6 @@ export function createFiles({ control, toast, upload, download, rawUrl, log }) {
     }
   });
   search.addEventListener('input', applyFilter);
-  addEventListener('pointerdown', (e) => {
-    if (isOpen() && !sheet.contains(e.target) && !button.contains(e.target)) setOpen(false);
-  }, { capture: true });
 
   // ---- From the host ----
 
@@ -591,10 +587,10 @@ export function createFiles({ control, toast, upload, download, rawUrl, log }) {
     setAvailable(on) {
       available = on;
       button.classList.toggle('hidden', !on);
-      if (!on) setOpen(false);
+      if (!on && isOpen()) dialog.api.close();
     },
     open() {
-      if (available) setOpen(true);
+      if (available && !isOpen()) dialog.api.open();
     },
     onMessage(msg) {
       if (msg.t === 'filesThumb') {
