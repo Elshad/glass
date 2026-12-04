@@ -254,7 +254,7 @@ export async function touch(page, canvasIndex, points) {
 /** Taps a switch in the phone's settings sheet, once it has come up. Not `locator.click`: its
  * scroll into view moves the sheet's scroll-snap drawer, which closes it. */
 export async function tapSheetSwitch(page, name) {
-  const sheet = page.locator('#sheet-content[data-open]');
+  const sheet = page.locator('#sheet-content[data-open], #card-content[data-open]');
   await sheet.waitFor();
   const sw = sheet.getByRole('switch', { name });
   let box;

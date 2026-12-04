@@ -15,7 +15,7 @@ use objc2_core_foundation::{CFArray, CFDictionary, CFRetained, CGPoint, CGRect, 
 use objc2_core_graphics::{
     CGBeginDisplayConfiguration, CGCancelDisplayConfiguration, CGCompleteDisplayConfiguration,
     CGConfigureDisplayOrigin, CGConfigureDisplayWithDisplayMode, CGConfigureOption, CGDisplayCopyAllDisplayModes, CGDisplayMode, CGDirectDisplayID, CGDisplayBounds, CGDisplayConfigRef,
-    CGError, CGGetActiveDisplayList, CGMainDisplayID,
+    CGError, CGGetActiveDisplayList, CGGetOnlineDisplayList, CGMainDisplayID,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSString};
 
@@ -97,12 +97,56 @@ impl VirtualDisplay {
     /// Turns `display` off and puts this one in its place (the main display stays main, menu
     /// bar and all; the windows move here). Unlike mirroring, `display` never has to show our
     /// shape, which some monitors can't (they lose the signal every few seconds), so this one
-    /// can be any size. For this process only: if it exits, macOS turns `display` back on.
+    /// can be any size. It stays off if Glass stops without turning it back on, so it's written
+    /// down and turned back on at the next start (`turn_back_on_leftovers`).
     pub fn replace(&mut self, display: CGDirectDisplayID) -> Result<()> {
+        // A closed MacBook's stand-in display goes by itself once another one is there:
+        // nothing to turn off (or back on), and this one is the only display.
+        if !is_online(display) || is_stand_in(display) {
+            let gone = (0..20).any(|_| {
+                if !is_online(display) {
+                    return true;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                false
+            });
+            if gone {
+                let stand_in = display;
+                tracing::info!("display {stand_in} was macOS's stand-in for a closed lid; it went by itself");
+                // This one is the only display now, so it's usable even at its first mode.
+                if let Err(e) = self.settle_soon() {
+                    tracing::warn!("virtual display {}: keeping its first mode: {e:#}", self.id);
+                }
+                return Ok(());
+            }
+        }
         let enable = display_enabler()?;
-        configure_with(CGConfigureOption::ForAppOnly, |cfg| unsafe { enable(cfg, display, false) })?;
+        // Written down first: a display turned off stays off when Glass stops without
+        // turning it back on (killed, crashed, updated), until it's unplugged.
+        remember_off(display, true);
+        if let Err(e) = configure_with(CGConfigureOption::ForAppOnly, |cfg| unsafe { enable(cfg, display, false) }) {
+            remember_off(display, false);
+            return Err(e);
+        }
         self.replaced = Some(display);
-        self.settle()
+        self.settle_soon()
+    }
+
+    /// `settle`, once macOS lets it: right after a display comes or goes it refuses changes
+    /// (CGError 1001) until it has finished rearranging.
+    fn settle_soon(&self) -> Result<()> {
+        let mut tries = 0;
+        loop {
+            match self.settle() {
+                Ok(()) => return Ok(()),
+                Err(e) if tries < 15 => {
+                    tries += 1;
+                    tracing::debug!("placing the virtual display: {e:#}; trying again");
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                }
+                Err(e) => return Err(e),
+            }
+        }
     }
 
     /// A new size (a viewer turned): same display, so windows stay on it.
@@ -126,7 +170,13 @@ impl VirtualDisplay {
         let mut moves = Vec::new();
         if let Some(target) = target {
             moves.push((self.id, target.origin.x.round() as i32, target.origin.y.round() as i32));
-            let others: Vec<_> = self.arrangement.iter().filter(|(id, _)| Some(*id) != self.replaced).copied().collect();
+            let online = online_displays();
+            let others: Vec<_> = self
+                .arrangement
+                .iter()
+                .filter(|(id, _)| Some(*id) != self.replaced && online.contains(id))
+                .copied()
+                .collect();
             moves.extend(keep_beside(target, size, &others));
         }
         configure(|cfg| {
@@ -197,6 +247,30 @@ fn apply_mode(display: &AnyObject, width: u32, height: u32, hidpi: bool) -> Resu
     Ok(())
 }
 
+/// Displays connected now, asleep or not. A closed MacBook's stand-in display (macOS's own,
+/// with no screen behind it) comes back under a new id whenever the displays change, so an id
+/// remembered from before a change may be gone.
+pub fn online_displays() -> Vec<CGDirectDisplayID> {
+    let mut ids = [0; 16];
+    let mut count = 0;
+    let err = unsafe { CGGetOnlineDisplayList(ids.len() as u32, ids.as_mut_ptr(), &mut count) };
+    if err != CGError::Success {
+        return Vec::new();
+    }
+    ids[..count as usize].to_vec()
+}
+
+/// macOS's own display for a Mac with no screen (a MacBook running with the lid closed and
+/// nothing plugged in): vendor 'unkn', model 'virt'.
+fn is_stand_in(id: CGDirectDisplayID) -> bool {
+    objc2_core_graphics::CGDisplayVendorNumber(id) == u32::from_be_bytes(*b"unkn")
+        && objc2_core_graphics::CGDisplayModelNumber(id) == u32::from_be_bytes(*b"virt")
+}
+
+pub fn is_online(id: CGDirectDisplayID) -> bool {
+    online_displays().contains(&id)
+}
+
 fn active_displays() -> Vec<CGDirectDisplayID> {
     let mut ids = [0; 16];
     let mut count = 0;
@@ -265,15 +339,17 @@ mod tests {
 
 impl Drop for VirtualDisplay {
     fn drop(&mut self) {
-        if let Some(off) = self.replaced.take()
-            && let Err(e) = display_enabler()
-                .and_then(|enable| configure_with(CGConfigureOption::ForAppOnly, |cfg| unsafe { enable(cfg, off, true) }))
-        {
-            tracing::warn!("turning display {off} back on: {e:#}");
+        if let Some(off) = self.replaced.take() {
+            match turn_on(off) {
+                Ok(()) => remember_off(off, false),
+                Err(e) => tracing::warn!("turning display {off} back on: {e:#}"),
+            }
         }
         // Gone first: removing a display rearranges the others too.
         drop(self.display.take());
-        let arrangement = std::mem::take(&mut self.arrangement);
+        let online = online_displays();
+        let arrangement: Vec<_> =
+            std::mem::take(&mut self.arrangement).into_iter().filter(|(id, _)| online.contains(id)).collect();
         if !arrangement.is_empty()
             && let Err(e) = configure(|cfg| {
                 for (id, b) in arrangement.iter().filter(|(id, _)| *id != self.id) {
@@ -289,6 +365,55 @@ impl Drop for VirtualDisplay {
             tracing::warn!("putting the displays back where they were: {e:#}");
         }
         tracing::info!("virtual display {} removed", self.id);
+    }
+}
+
+fn turn_on(display: CGDirectDisplayID) -> Result<()> {
+    let enable = display_enabler()?;
+    configure_with(CGConfigureOption::ForAppOnly, |cfg| unsafe { enable(cfg, display, true) })
+}
+
+/// Displays Glass has turned off, one id a line.
+fn off_file() -> std::path::PathBuf {
+    crate::config_dir().join("displays-off")
+}
+
+fn read_off() -> Vec<CGDirectDisplayID> {
+    std::fs::read_to_string(off_file())
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.trim().parse().ok())
+        .collect()
+}
+
+fn remember_off(display: CGDirectDisplayID, off: bool) {
+    let mut ids = read_off();
+    ids.retain(|&id| id != display);
+    if off {
+        ids.push(display);
+    }
+    let path = off_file();
+    let result = if ids.is_empty() {
+        std::fs::remove_file(&path).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+    } else {
+        let _ = std::fs::create_dir_all(crate::config_dir());
+        std::fs::write(&path, ids.iter().map(|id| format!("{id}\n")).collect::<String>())
+    };
+    if let Err(e) = result {
+        tracing::warn!("{}: {e}", path.display());
+    }
+}
+
+/// At startup: turns back on any display a Glass that stopped without cleaning up left off.
+pub fn turn_back_on_leftovers() {
+    for id in read_off() {
+        match turn_on(id) {
+            Ok(()) => {
+                tracing::info!("display {id}: turned back on (Glass had stood in for it before it stopped)");
+                remember_off(id, false);
+            }
+            Err(e) => tracing::warn!("display {id}: turning it back on: {e:#}"),
+        }
     }
 }
 

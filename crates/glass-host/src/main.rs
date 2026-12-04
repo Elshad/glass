@@ -1672,6 +1672,17 @@ async fn run_host(args: Args) -> Result<()> {
             }
         });
     }
+    // Displays a Glass that stopped without cleaning up left turned off; and on being
+    // stopped, put them back before going.
+    #[cfg(target_os = "macos")]
+    if !crate::testmode::enabled() {
+        tokio::task::spawn_blocking(platform::virtual_display::turn_back_on_leftovers);
+        tokio::spawn(async {
+            support::shutdown_signal().await;
+            let _ = tokio::task::spawn_blocking(server::restore_displays).await;
+            std::process::exit(0);
+        });
+    }
     info!("open {url}#t={token}");
     server::run(
         shared,

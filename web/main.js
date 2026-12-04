@@ -18,6 +18,7 @@ import { createThumbs } from './thumbs.js';
 import { createAgent } from './agent.js';
 import { createPush } from './push.js';
 import { createDevice } from './device.js';
+import { createEdges } from './edges.js';
 import { createFiles } from './files.js';
 import { createCursor } from './cursor.js';
 import { createKeyBar } from './keybar.js';
@@ -454,6 +455,7 @@ const ui = createUI({
   onTrackpad: () => setTrackpad(!trackpadOn, true),
   onPad: (on) => setPad(on, true),
   onExtend: (on) => setExtended(on),
+  onOpenMore: () => device.render(),
   onOpenDevice: () => {
     storage((s) => s.setItem('glass.deviceSeen', '1'));
     ui.setDeviceHint(false);
@@ -602,6 +604,7 @@ function floatEnded() {
 
 const device = createDevice({
   ui,
+  edges: createEdges(),
   push,
   control,
   log,
@@ -1146,6 +1149,8 @@ function onControl(msg) {
         extended = undefined;
         ui.setExtend({ on: false });
       }
+      // A fit that failed isn't kept, or every reconnect would try it again.
+      if (msg.msg.startsWith("Couldn't fit") && resolutionMode.startsWith('fit:')) setResolution('auto');
       if (msg.msg !== 'unauthorized') ui.toast({ text: msg.msg, kind: 'error', timeout: 6000 });
       log('error', `host: ${msg.msg}`);
       break;
@@ -1386,12 +1391,22 @@ let extendAcks = false; // this host answers with `extended`
 let extendsOwed = 0; // `extended` answers still to come
 // An older host answers with a layout or an error, once its new display is up.
 const EXTEND_WAIT_MS = 10_000;
+/** The area the screens get, in CSS pixels: the window less any room kept for system bars. */
+function viewArea() {
+  const cs = getComputedStyle(screens);
+  const px = (v) => parseFloat(v) || 0;
+  return [
+    innerWidth - px(cs.paddingLeft) - px(cs.paddingRight),
+    innerHeight - px(cs.paddingTop) - px(cs.paddingBottom),
+  ];
+}
 function setExtended(on) {
   if (on && !extended) {
     const asked = (extended = { before: streamIds.length > 1 ? 'all' : streamIds[0], asking: true });
     setTimeout(() => { asked.asking = false; }, EXTEND_WAIT_MS);
     const dpr = devicePixelRatio;
-    const size = [Math.round(innerWidth * dpr), Math.round(innerHeight * dpr)];
+    const [vw, vh] = viewArea();
+    const size = [Math.round(vw * dpr), Math.round(vh * dpr)];
     extendsOwed++;
     control({ t: 'extend', size, hidpi: dpr >= 1.5 });
     log('info', 'second display', { size, dpr });
@@ -1452,8 +1467,9 @@ function fitSizes() {
   const native = displays.find((d) => d.main) ?? displays[0];
   if (!native) return [];
   const dpr = devicePixelRatio;
-  const w = Math.round(innerWidth * dpr);
-  const h = Math.round(innerHeight * dpr);
+  const [vw, vh] = viewArea();
+  const w = Math.round(vw * dpr);
+  const h = Math.round(vh * dpr);
   const mine = w / h;
   const theirs = native.width / native.height;
   if (Math.abs(mine - theirs) < theirs * 0.03) return [];

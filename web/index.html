@@ -66,6 +66,54 @@
          CSS cursor of its image on the display it's on); a second local one would trail it. */
       cursor: none;
     }
+    /* Room for the status bar and home bar (… › This device › Room for system bars), plus
+       the screen edges set there: padding, not an offset, so zoom keeps its origin at 0,0. */
+    :root { --sa-top: 0px; --sa-right: 0px; --sa-bottom: 0px; --sa-left: 0px; --edge-top: 0px; --edge-bottom: 0px; --edge-sides: 0px; }
+    [data-safe-area] {
+      --sa-top: env(safe-area-inset-top, 0px); --sa-right: env(safe-area-inset-right, 0px);
+      --sa-bottom: env(safe-area-inset-bottom, 0px); --sa-left: env(safe-area-inset-left, 0px);
+    }
+    #screens {
+      box-sizing: border-box;
+      padding: calc(var(--sa-top) + var(--edge-top)) calc(var(--sa-right) + var(--edge-sides))
+        calc(var(--sa-bottom) + var(--edge-bottom)) calc(var(--sa-left) + var(--edge-sides));
+    }
+    /* Adjusting the edges: corner marks where the picture now ends, and the sliders. */
+    #edges-frame {
+      position: fixed; pointer-events: none; z-index: 20;
+      inset: calc(var(--sa-top) + var(--edge-top)) calc(var(--sa-right) + var(--edge-sides))
+        calc(var(--sa-bottom) + var(--edge-bottom)) calc(var(--sa-left) + var(--edge-sides));
+      outline: 1px dashed rgb(92 178 255 / 0.6); outline-offset: -1px;
+    }
+    #edges-frame i { position: absolute; width: 28px; height: 28px; border: 0 solid var(--accent); }
+    #edges-frame i:nth-child(1) { top: 0; left: 0; border-width: 4px 0 0 4px; }
+    #edges-frame i:nth-child(2) { top: 0; right: 0; border-width: 4px 4px 0 0; }
+    #edges-frame i:nth-child(3) { bottom: 0; left: 0; border-width: 0 0 4px 4px; }
+    #edges-frame i:nth-child(4) { bottom: 0; right: 0; border-width: 0 4px 4px 0; }
+    #edges {
+      position: fixed; z-index: 21; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      display: grid; gap: 14px; width: min(360px, calc(100vw - 32px)); box-sizing: border-box; padding: 18px;
+      border-radius: 20px; background: var(--sheet-bg); color: var(--text); animation: rise 220ms var(--ease-out);
+    }
+    #edges h2 { margin: 0; font-size: 17px; font-weight: 600; }
+    #edges p { margin: 4px 0 0; color: var(--text-dim); font-size: 13px; }
+    #edges .row { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 14px; }
+    #edges ui-slider-value { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+    #edges ui-slider-value::after { content: " px"; }
+    #edges ui-slider-control { display: flex; align-items: center; height: 28px; touch-action: none; cursor: pointer; }
+    #edges ui-slider-track { position: relative; flex: 1; height: 4px; border-radius: 2px; background: rgb(255 255 255 / 0.16); }
+    #edges ui-slider-indicator { position: absolute; height: 100%; border-radius: 2px; background: var(--accent); }
+    #edges ui-slider-thumb {
+      width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 0.4);
+    }
+    #edges ui-slider-thumb:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+    #edges footer { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; }
+    #edges footer button {
+      padding: 9px 16px; border: 0; border-radius: var(--radius-sm); background: var(--surface-hover);
+      color: var(--text); font: inherit; cursor: pointer;
+    }
+    #edges footer .done { background: var(--accent); color: var(--accent-ink); font-weight: 650; }
+    #edges footer button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
     /* Holds keyboard focus; on iPad, focusing it brings up the on-screen keyboard. */
     #keys {
       position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0;
@@ -181,15 +229,14 @@
       content: ""; flex: none; align-self: center; width: 1px; height: 20px; margin: 0 5px;
       background: var(--border);
     }
-    /* Phones: each group is one button opening a menu of its buttons (labelled); a group
-       with a single button shows it directly. Lit while something in it is on. */
-    @media (max-width: 640px), (max-height: 500px) and (hover: none) {
-      #toolbar { flex-wrap: nowrap; }
-      .tb-group + .tb-group::before { margin: 0 2px; }
-      .tb-group:not([data-n="1"]) .tb-trigger { display: grid !important; }
-      .tb-group:not([data-n="1"]) .tb-items { display: none; }
-      .tb-group:has(.tb-items [data-pressed]) .tb-trigger { color: var(--accent); }
-    }
+    /* Compact (always on phones; … › Compact toolbar elsewhere): each group is one
+       button opening a menu of its buttons (labelled); a group with a single button shows it
+       directly. Lit while something in it is on. ui.js sets data-toolbar. */
+    [data-toolbar="compact"] #toolbar { flex-wrap: nowrap; }
+    [data-toolbar="compact"] .tb-group + .tb-group::before { margin: 0 2px; }
+    [data-toolbar="compact"] .tb-group:not([data-n="1"]) .tb-trigger { display: grid !important; }
+    [data-toolbar="compact"] .tb-group:not([data-n="1"]) .tb-items { display: none; }
+    [data-toolbar="compact"] .tb-group:has(.tb-items [data-pressed]) .tb-trigger { color: var(--accent); }
     #group-panel { min-width: 200px; }
     #draw-palette ui-toggle-group { display: flex; align-items: center; gap: 6px; }
     #group-panel :is([data-slot="menu-item"], [data-slot="menu-checkbox-item"]) { justify-content: flex-start; gap: 12px; min-height: 44px; padding: 0 12px; box-sizing: border-box; font-size: 15px; }
@@ -240,33 +287,48 @@
     #sheet .grip { flex: none; width: 36px; height: 5px; margin: 0 auto 12px; border-radius: 3px; background: rgb(255 255 255 / 0.3); }
     #sheet-title { flex: none; margin: 0 4px 12px; font-size: 18px; font-weight: 600; }
     #sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-    #sheet .group { margin-bottom: 16px; border-radius: 14px; background: rgb(255 255 255 / 0.07); overflow: hidden; }
-    #sheet .heading { margin: 4px 4px 8px; color: var(--text-dim); font-size: 13px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
-    #sheet .note { margin: -8px 4px 16px; color: var(--text-dim); font-size: 13px; line-height: 1.4; }
-    #sheet .row { display: flex; align-items: center; gap: 14px; min-height: 54px; padding: 10px 14px; box-sizing: border-box; }
-    #sheet .row + .row { border-top: 1px solid var(--border); }
-    #sheet .row .text { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
-    #sheet ui-field-label, #sheet .row .label { font-size: 16px; }
-    #sheet ui-field-description, #sheet .row .meta { display: block; color: var(--text-dim); font-size: 13px; line-height: 1.35; }
-    #sheet :is(ui-field-description, .meta)::first-letter { text-transform: uppercase; }
-    #sheet button.row { width: 100%; border: 0; background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
-    #sheet button.row:active { background: var(--surface-active); }
-    #sheet button.row:disabled { color: var(--text-dim); }
-    #sheet button.row.danger .label { color: var(--danger); }
-    #sheet ui-switch {
+    /* Tablets: the same rows in a card under the toolbar. */
+    #card-content {
+      display: flex; flex-direction: column; width: min(400px, calc(100vw - 20px));
+      max-height: calc(var(--available-height, 100dvh) - 10px); box-sizing: border-box; padding: 14px 12px 4px;
+      border-radius: 20px; color: var(--text); background: var(--sheet-bg);
+      transform-origin: var(--transform-origin, top right); animation: open 220ms var(--ease-out);
+    }
+    #card-content:focus { outline: none; }
+    #card-title { flex: none; margin: 0 6px 12px; font-size: 18px; font-weight: 600; }
+    #card-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+    :is(#sheet, #card) .group { margin-bottom: 16px; border-radius: 14px; background: rgb(255 255 255 / 0.07); overflow: hidden; }
+    :is(#sheet, #card) .heading { margin: 4px 4px 8px; color: var(--text-dim); font-size: 13px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
+    :is(#sheet, #card) .note { margin: -8px 4px 16px; color: var(--text-dim); font-size: 13px; line-height: 1.4; }
+    :is(#sheet, #card) .row { display: flex; align-items: center; gap: 14px; min-height: 54px; padding: 10px 14px; box-sizing: border-box; }
+    :is(#sheet, #card) .row + .row { border-top: 1px solid var(--border); }
+    :is(#sheet, #card) .row .text { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+    :is(#sheet, #card) ui-field-label, :is(#sheet, #card) .row .label { font-size: 16px; }
+    :is(#sheet, #card) ui-field-description, :is(#sheet, #card) .row .meta { display: block; color: var(--text-dim); font-size: 13px; line-height: 1.35; }
+    :is(#sheet, #card) :is(ui-field-description, .meta)::first-letter { text-transform: uppercase; }
+    :is(#sheet, #card) button.row { width: 100%; border: 0; background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+    :is(#sheet, #card) button.row:hover:not(:disabled) { background: var(--surface-hover); }
+    :is(#sheet, #card) button.row:active { background: var(--surface-active); }
+    :is(#sheet, #card) button.row:disabled { color: var(--text-dim); }
+    :is(#sheet, #card) button.row.danger .label { color: var(--danger); }
+    :is(#sheet, #card) button.row .check { flex: none; width: 20px; height: 20px; color: var(--accent); }
+    :is(#sheet, #card) button.row[aria-current] .label { color: var(--accent); font-weight: 600; }
+    :is(#sheet, #card) ui-switch {
       position: relative; display: inline-block; flex: none; width: 51px; height: 31px; border-radius: 16px;
       background: rgb(255 255 255 / 0.22); cursor: pointer; transition: background-color 180ms ease;
     }
-    #sheet ui-switch[data-checked] { background: var(--accent); }
-    #sheet ui-switch-thumb {
+    :is(#sheet, #card) ui-switch[data-checked] { background: var(--accent); }
+    :is(#sheet, #card) ui-switch-thumb {
       position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%;
       background: #fff; box-shadow: 0 2px 4px rgb(0 0 0 / 0.3); transition: transform 180ms var(--ease-out);
     }
-    #sheet ui-switch[data-checked] ui-switch-thumb { transform: translateX(20px); }
-    #sheet :is(ui-switch, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    :is(#sheet, #card) ui-switch[data-checked] ui-switch-thumb { transform: translateX(20px); }
+    :is(#sheet, #card) :is(ui-switch, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .panel [data-disabled] { cursor: default; color: var(--text-dim); }
     .panel [data-disabled][data-highlighted] { background: transparent; }
     .panel .meta { color: var(--text-dim); font-size: 12px; white-space: nowrap; }
+    .panel .label { flex: none; white-space: nowrap; }
+    .panel .meta:not(.kbd) { min-width: 0; white-space: normal; text-align: end; }
     .panel .note, .panel [data-slot="menu-group-label"] { margin: 2px 12px 8px; max-width: 34ch; color: var(--text-dim); font-size: 12px; line-height: 1.45; }
     .panel [data-slot="menu-group-label"] { margin-top: 8px; }
     .panel [data-slot="menu-separator"] { margin: 4px 6px; border-top: 1px solid var(--border); }
@@ -752,7 +814,7 @@
     <div class="tb-group" id="tb-view" role="group" aria-label="View">
       <ui-menu-trigger for="group-menu" payload="tb-view"><button class="tb-trigger" type="button" title="View"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></ui-menu-trigger>
       <div class="tb-items">
-        <ui-menu-trigger for="device-menu"><button id="btn-device" type="button" title="This device">
+        <ui-menu-trigger for="device-menu"><button id="btn-device" type="button" title="Notifications">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
         </button></ui-menu-trigger>
         <ui-button><button id="btn-fullscreen" type="button" title="Fullscreen (Ctrl+Shift+F)">
@@ -779,7 +841,7 @@
   <ui-menu id="shortcuts-menu" modal="false"><ui-menu-content id="shortcuts-panel" class="panel glass" aria-label="Mac shortcuts" anchor="#toolbar" side="bottom" align="end" side-offset="8" collision-padding="10" hidden></ui-menu-content></ui-menu>
   <ui-menu id="more-menu" modal="false"><ui-menu-content id="more-panel" class="panel glass" aria-label="Computer" data-sheet-title="More" anchor="#toolbar" side="bottom" align="end" side-offset="8" collision-padding="10" hidden></ui-menu-content></ui-menu>
   <ui-menu id="ports-menu" modal="false"><ui-menu-content id="ports-panel" class="panel glass" aria-label="Forwarded ports" anchor="#toolbar" side="bottom" align="end" side-offset="8" collision-padding="10" hidden></ui-menu-content></ui-menu>
-  <ui-menu id="device-menu" modal="false"><ui-menu-content id="device-panel" class="panel glass" aria-label="This device" anchor="#toolbar" side="bottom" align="end" side-offset="8" collision-padding="10" hidden></ui-menu-content></ui-menu>
+  <ui-menu id="device-menu" modal="false"><ui-menu-content id="device-panel" class="panel glass" aria-label="Notifications" anchor="#toolbar" side="bottom" align="end" side-offset="8" collision-padding="10" hidden></ui-menu-content></ui-menu>
   <section id="terminal" class="glass hidden" aria-label="Terminal">
     <div id="terminal-grip" role="separator" aria-orientation="horizontal" aria-label="Resize terminal" title="Drag to resize"></div>
     <header><span>Terminal</span><ui-toggle><button id="terminal-full" type="button">Full screen</button></ui-toggle><ui-button><button id="terminal-end" type="button">End shell</button></ui-button><ui-button><button id="terminal-close" type="button">Hide</button></ui-button></header>
@@ -819,9 +881,15 @@
     <ui-drawer-content id="sheet-content" class="glass" initial-focus="content" hidden>
       <div class="grip" aria-hidden="true"></div>
       <ui-drawer-title id="sheet-title"></ui-drawer-title>
-      <div id="sheet-body"></div>
+      <div id="sheet-body" class="rows"></div>
     </ui-drawer-content>
   </ui-drawer>
+  <ui-popover id="card" modal="false">
+    <ui-popover-content id="card-content" class="glass" anchor="#toolbar" side="bottom" align="end" side-offset="8" collision-padding="10" initial-focus="content" hidden>
+      <ui-popover-title id="card-title"></ui-popover-title>
+      <div id="card-body" class="rows"></div>
+    </ui-popover-content>
+  </ui-popover>
   <ui-overlay-host></ui-overlay-host>
   <input id="file-input" type="file" multiple class="hidden">
 
