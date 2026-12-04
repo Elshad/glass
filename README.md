@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Your computer, in any browser.</strong><br>
-  A free, open-source remote desktop for <b>macOS</b> and <b>Linux</b> with about <b>20&nbsp;ms</b> of delay.<br>
+  A free, open-source remote desktop for <b>macOS</b>, <b>Windows</b> and <b>Linux</b> with about <b>20&nbsp;ms</b> of delay.<br>
   Control your Mac from an iPad, iPhone or any laptop. Nothing to install on the device in your hands.
 </p>
 
@@ -14,7 +14,7 @@
   <a href="https://github.com/Ntarasiuk/glass/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Ntarasiuk/glass?color=5cb2ff"></a>
   <a href="https://github.com/Ntarasiuk/glass/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Ntarasiuk/glass/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6fdc8c"></a>
-  <img alt="macOS 13+ and Linux" src="https://img.shields.io/badge/host-macOS%2013%2B%20%7C%20Linux-lightgrey">
+  <img alt="macOS 13+, Windows 10/11 and Linux" src="https://img.shields.io/badge/host-macOS%2013%2B%20%7C%20Windows%2010%2F11%20%7C%20Linux-lightgrey">
   <img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust-orange">
 </p>
 
