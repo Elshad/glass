@@ -27,6 +27,92 @@ async function fingers(page, steps) {
   }, steps);
 }
 
+it('a computer can choose the compact toolbar', async ({ page, host }) => {
+  await page.goto(host.url());
+  await expectVideo(page);
+  await expect(page.locator('#btn-upload')).toBeVisible();
+  await toolbarClick(page, 'btn-more');
+  await page.locator('#more-panel [role^="menuitem"]', { hasText: 'Compact toolbar' }).click();
+  await expect(page.locator('#btn-upload')).toBeHidden();
+  await expect(page.locator('#tb-files .tb-trigger')).toBeVisible();
+  // Kept for next time.
+  await page.reload();
+  await expectVideo(page);
+  await expect(page.locator('#tb-files .tb-trigger')).toBeVisible();
+});
+
+it('a touch screen keeps the picture clear of the system bars', async ({ browser, host }) => {
+  const page = await (await browser.newContext({ ...phone, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' })).newPage();
+  await page.goto(host.url());
+  await expectVideo(page);
+  // On by default on iOS; a switch in This device turns it off.
+  await expect(page.locator('html')).toHaveAttribute('data-safe-area', '');
+  await toolbarClick(page, 'btn-more');
+  await tapSheetSwitch(page, 'Room for system bars');
+  await expect(page.locator('html')).not.toHaveAttribute('data-safe-area', '');
+});
+
+it('a tablet gets the … menu as switches in a card under the toolbar', async ({ browser, host }) => {
+  const tablet = { viewport: { width: 1024, height: 1366 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true };
+  const page = await (await browser.newContext(tablet)).newPage();
+  await page.goto(host.url());
+  await expectVideo(page);
+  await toolbarClick(page, 'btn-more');
+  const card = page.locator('#card-content');
+  await expect(card).toBeVisible();
+  await expect(page.locator('#more-panel')).toBeHidden();
+  // Settings for this device are here too, with their descriptions under the labels.
+  await expect(card.getByRole('switch', { name: 'Room for system bars' })).toBeVisible();
+  await expect(card.getByText('Pauses the picture here, for when another screen shows it')).toBeVisible();
+  const box = await card.boundingBox();
+  expect(box.x + box.width).toBeLessThanOrEqual(1024);
+  await tapSheetSwitch(page, 'Stats');
+  await expect(card).toBeHidden();
+  await expect(page.locator('#hud')).toBeVisible();
+  await toolbarClick(page, 'btn-more');
+  await expect(card.getByRole('switch', { name: 'Stats' })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  await expect(card).toBeHidden();
+});
+
+it('a tablet gets every toolbar menu as a card, choices with a check', async ({ browser, host }) => {
+  const tablet = { viewport: { width: 1024, height: 1366 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true };
+  const page = await (await browser.newContext(tablet)).newPage();
+  await page.goto(host.url());
+  await expectVideo(page);
+  await toolbarClick(page, 'btn-displays');
+  const card = page.locator('#card-content');
+  await expect(card).toBeVisible();
+  await expect(page.locator('#card-title')).toHaveText('Displays');
+  await expect(card.locator('button.row[aria-current]', { hasText: 'Auto' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/tablet-displays.png' });
+  await page.keyboard.press('Escape');
+  await toolbarClick(page, 'btn-shortcuts');
+  await expect(page.locator('#card-title')).toHaveText('Mac shortcuts');
+  await expect(card.getByRole('switch', { name: 'Shortcut bar' })).toBeVisible();
+});
+
+it('screen edges bring the picture in from the sides, and stay', async ({ page, host }) => {
+  await page.goto(host.url());
+  await expectVideo(page);
+  await toolbarClick(page, 'btn-more');
+  await page.locator('#more-panel [role^="menuitem"]', { hasText: 'Screen edges' }).click();
+  const panel = page.locator('#edges');
+  await expect(panel).toBeVisible();
+  await expect(page.locator('#edges-frame')).toBeVisible();
+  const top = panel.getByRole('slider', { name: 'Top' });
+  await top.focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('PageUp');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.getElementById('screens')).paddingTop)).toBe('30px');
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await page.reload();
+  await expectVideo(page);
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.getElementById('screens')).paddingTop)).toBe('30px');
+  const box = await page.locator('#screens [data-stream]:not(.hidden)').first().boundingBox();
+  expect(box.y).toBeGreaterThanOrEqual(30);
+});
+
 it('the toolbar groups into dropdowns on a phone', async ({ browser, host }) => {
   const page = await (await browser.newContext(phone)).newPage();
   await page.goto(host.url());

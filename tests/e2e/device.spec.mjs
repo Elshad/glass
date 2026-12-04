@@ -202,8 +202,8 @@ test.describe('picture in picture', () => {
     });
     await page.goto(host.url());
     await expectVideo(page);
-    await toolbarClick(page, 'btn-device');
-    const item = page.locator('#device-panel [role^="menuitem"]', { hasText: 'Picture in picture' });
+    await toolbarClick(page, 'btn-more');
+    const item = page.locator('#more-panel [role^="menuitem"]', { hasText: 'Picture in picture' });
     await page.waitForFunction(() => document.querySelector('body > video')?.readyState >= 1);
     await item.click();
     await expect.poll(() => page.evaluate(() => window.pip)).toEqual([{ inTap: true, ready: expect.any(Number), attached: true }]);

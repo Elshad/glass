@@ -7,6 +7,7 @@ import './vendor/ui-sdk/web/toggle.js';
 import './vendor/ui-sdk/web/toolbar.js';
 import './vendor/ui-sdk/web/overlays.js';
 import './vendor/ui-sdk/web/drawer.js';
+import './vendor/ui-sdk/web/popover.js';
 import './vendor/ui-sdk/web/switch.js';
 import './vendor/ui-sdk/web/field.js';
 import { toast as toaster } from './vendor/ui-sdk/web/toast.js';
@@ -76,6 +77,7 @@ export function radioGroup(name, value, entries, onChoose, heading) {
     group.append(el);
   }
   group.value = value == null ? null : String(value);
+  group.sheet = { entries, onChoose, value, heading };
   group.addEventListener('valuechange', (e) => {
     e.preventDefault();
     closeMenuOf(group);
@@ -97,9 +99,12 @@ function fillMenu(panel, items) {
   panel.dispatchEvent(new Event('filled'));
 }
 
-// A phone gets these menus as a sheet of switches and buttons, made from the menu's items.
-const SHEET_MENUS = ['more', 'device'];
+// A phone or tablet gets these menus as switches and buttons, made from the menu's items.
+const SHEET_MENUS = ['machines', 'displays', 'shortcuts', 'ports', 'more', 'device'];
 const phone = () => matchMedia('(pointer: coarse) and (max-width: 700px)').matches;
+const tablet = () => matchMedia('(pointer: coarse) and (min-width: 701px)').matches;
+
+const CHECK = '<svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17 19 7"/></svg>';
 
 function sheetRows(panel, done) {
   const out = [];
@@ -107,6 +112,24 @@ function sheetRows(panel, done) {
   const row = (el) => {
     if (!group) out.push((group = Object.assign(document.createElement('div'), { className: 'group' })));
     group.append(el);
+  };
+  const heading = (text) => {
+    group = null;
+    out.push(Object.assign(document.createElement('h3'), { className: 'heading', textContent: text }));
+  };
+  const button = (label, meta, { danger = false, disabled = false, checked = false } = {}) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = danger ? 'row danger' : 'row';
+    b.innerHTML = '<span class="text"><span class="label"></span></span>';
+    b.querySelector('.label').textContent = label;
+    if (meta) b.querySelector('.text').append(span('meta', meta));
+    b.disabled = disabled;
+    if (checked) {
+      b.setAttribute('aria-current', 'true');
+      b.insertAdjacentHTML('beforeend', CHECK);
+    }
+    return b;
   };
   for (const item of panel.children) {
     const tag = item.localName;
@@ -116,8 +139,7 @@ function sheetRows(panel, done) {
     if (tag === 'ui-menu-separator') {
       group = null;
     } else if (tag === 'ui-menu-group-label') {
-      group = null;
-      out.push(Object.assign(document.createElement('h3'), { className: 'heading', textContent: item.textContent }));
+      heading(item.textContent);
     } else if (item.classList.contains('note')) {
       group = null;
       out.push(Object.assign(document.createElement('p'), { className: 'note', textContent: item.textContent }));
@@ -138,18 +160,38 @@ function sheetRows(panel, done) {
       });
       row(field);
     } else if (tag === 'ui-menu-item' && item.sheet) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = item.classList.contains('danger') ? 'row danger' : 'row';
-      b.innerHTML = '<span class="text"><span class="label"></span></span>';
-      b.querySelector('.label').textContent = label;
-      if (meta) b.querySelector('.text').append(span('meta', meta));
-      b.disabled = item.sheet.disabled;
+      const b = button(label, meta, { danger: item.classList.contains('danger'), disabled: item.sheet.disabled });
       b.addEventListener('click', (e) => {
         done();
         item.sheet.select?.(e);
       });
       row(b);
+    } else if (tag === 'ui-menu-radio-group' && item.sheet) {
+      const { entries, onChoose, value, heading: title } = item.sheet;
+      if (title) heading(title);
+      else group = null;
+      for (const entry of entries) {
+        const b = button(entry.label, entry.meta, { disabled: entry.disabled, checked: value != null && String(entry.value) === String(value) });
+        b.addEventListener('click', () => {
+          done();
+          onChoose(entry.value, false);
+        });
+        row(b);
+      }
+      group = null;
+    } else if (tag === 'ui-menu-sub') {
+      heading(item.querySelector('ui-menu-sub-trigger')?.getAttribute('label') ?? '');
+      const content = item.querySelector('ui-menu-sub-content');
+      for (const sub of content?.children ?? []) {
+        if (sub.localName !== 'ui-menu-item' || !sub.sheet) continue;
+        const b = button(sub.getAttribute('label') ?? '', sub.querySelector('.meta')?.textContent, { danger: true });
+        b.addEventListener('click', (e) => {
+          done();
+          sub.sheet.select?.(e);
+        });
+        row(b);
+      }
+      group = null;
     }
   }
   return out;
@@ -169,7 +211,7 @@ export function onPress(button, fn) {
 }
 
 
-export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () => {}, onSelectDisplay, onSharp, onListWindows, onSelectWindow, onShortcut, shortcuts, swapCmdOption, onSwapCmdOption, ctrlAsCmd, onCtrlAsCmd, pcKeyboard, onPcKeyboard, onKeyboard, onUploadFiles, onRequestFiles, onAudio, onMic, onFullscreen, onToggleStats, onPrivacy, onRestart, onSas, onToken, onTerminal = () => {}, onOpenDevice = () => {}, onTrackpad = () => {}, onPad = () => {}, autoKeyboard = null, onExtend = () => {}, resolution = 'auto', onResolution, fitSizes = () => [], deviceName = () => 'device' }) {
+export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () => {}, onSelectDisplay, onSharp, onListWindows, onSelectWindow, onShortcut, shortcuts, swapCmdOption, onSwapCmdOption, ctrlAsCmd, onCtrlAsCmd, pcKeyboard, onPcKeyboard, onKeyboard, onUploadFiles, onRequestFiles, onAudio, onMic, onFullscreen, onToggleStats, onPrivacy, onRestart, onSas, onToken, onTerminal = () => {}, onOpenDevice = () => {}, onOpenMore = () => {}, onTrackpad = () => {}, onPad = () => {}, autoKeyboard = null, onExtend = () => {}, resolution = 'auto', onResolution, fitSizes = () => [], deviceName = () => 'device' }) {
   const toolbar = $('toolbar');
   const keys = $('keys');
   const menus = Object.fromEntries(['machines', 'displays', 'shortcuts', 'more', 'ports', 'device'].map((name) => [
@@ -181,31 +223,45 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
   const fileInput = $('file-input');
   const auth = $('auth');
 
-  const sheet = $('sheet');
+  // Settings menus as rows of switches and buttons: a sheet from the bottom on a phone, a
+  // card under the toolbar on a tablet.
+  const surfaces = {
+    sheet: { root: $('sheet'), content: $('sheet-content'), title: $('sheet-title'), body: $('sheet-body') },
+    card: { root: $('card'), content: $('card-content'), title: $('card-title'), body: $('card-body') },
+  };
+  let surface = null;
   let sheetFor = null;
   let sheetTyping = false;
-  const closeSheet = () => sheet.open && sheet.api.close();
+  const closeSheet = () => {
+    for (const s of Object.values(surfaces)) if (s.root.open) s.root.api.close();
+  };
   function renderSheet() {
     const { panel } = menus[sheetFor];
-    const at = document.activeElement?.closest?.('#sheet-body .row')?.textContent;
-    $('sheet-title').textContent = panel.dataset.sheetTitle ?? panel.getAttribute('aria-label');
-    $('sheet-body').replaceChildren(...sheetRows(panel, closeSheet));
-    const again = at && [...$('sheet-body').querySelectorAll('.row')].find((r) => r.textContent === at);
+    const at = document.activeElement?.closest?.('.rows .row')?.textContent;
+    surface.title.textContent = panel.dataset.sheetTitle ?? panel.getAttribute('aria-label');
+    surface.body.replaceChildren(...sheetRows(panel, closeSheet));
+    const again = at && [...surface.body.querySelectorAll('.row')].find((r) => r.textContent === at);
     (again?.querySelector('ui-switch') ?? again)?.focus({ preventScroll: true });
   }
-  $('sheet-content').finalFocus = () => (sheetTyping ? keys : menus[sheetFor]?.button ?? 'trigger');
+  for (const s of Object.values(surfaces)) {
+    s.content.finalFocus = () => (sheetTyping ? keys : menus[sheetFor]?.button ?? 'trigger');
+  }
   for (const name of SHEET_MENUS) {
     const { menu, panel } = menus[name];
     menu.addEventListener('openchange', (e) => {
-      if (!e.detail.value || !phone()) return;
+      const kind = phone() ? 'sheet' : tablet() ? 'card' : null;
+      if (!e.detail.value || !kind) return;
       e.preventDefault();
       queueMicrotask(() => menu.open && menu.api.close());
       sheetTyping = document.activeElement === keys || typingAt.get(groupMenu) === true;
       sheetFor = name;
+      surface = surfaces[kind];
       renderSheet();
-      sheet.api.open();
+      // The card isn't modal: opened inside the trigger's tap, that tap would count as outside it.
+      if (kind === 'card') setTimeout(() => surface.root.api.open());
+      else surface.root.api.open();
     });
-    panel.addEventListener('filled', () => sheet.open && sheetFor === name && renderSheet());
+    panel.addEventListener('filled', () => surface?.root.open && sheetFor === name && renderSheet());
   }
 
   // Keys pressed in a menu, popover or dialog are for it, not the remote keyboard.
@@ -273,12 +329,27 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
     if (root.dataset.input !== input) root.dataset.input = input;
   }, { capture: true, passive: true });
 
+  // Compact toolbar: each group one button with a menu (CSS keys off data-toolbar). Always on
+  // a phone, where the full one doesn't fit; a choice on a tablet or computer (off unless asked).
+  const COMPACT_KEY = 'glass.toolbarCompact';
+  const narrow = matchMedia('(max-width: 640px), (max-height: 500px) and (hover: none)');
+  let compactPref = storageGet(COMPACT_KEY) === '1';
+  function applyCompact() {
+    const mode = narrow.matches || compactPref ? 'compact' : 'full';
+    if (root.dataset.toolbar === mode) return;
+    if (root.dataset.toolbar) closeMenus();
+    root.dataset.toolbar = mode;
+  }
+  applyCompact();
+  narrow.addEventListener?.('change', applyCompact);
+
   const on = (id, fn) => $(id).addEventListener('click', (e) => { e.preventDefault(); fn(e); });
 
   menus.machines.menu.addEventListener('openchange', (e) => e.detail.value && onOpenMachines());
   // Windows come and go, so ask for a fresh list each time the menu opens.
   menus.displays.menu.addEventListener('openchange', (e) => e.detail.value && windowsAvailable && onListWindows?.());
   menus.device.menu.addEventListener('openchange', (e) => e.detail.value && onOpenDevice());
+  menus.more.menu.addEventListener('openchange', (e) => e.detail.value && onOpenMore());
   on('btn-keyboard', onKeyboard);
   on('btn-upload', () => fileInput.click());
   on('btn-download', onRequestFiles);
@@ -289,7 +360,7 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
   on('btn-hide-toolbar', () => setToolbarHidden(true));
   onPress($('btn-trackpad'), () => onTrackpad());
 
-  // Phones: each toolbar group is one button with a menu of its buttons (CSS decides when).
+  // Compact toolbar: each group is one button with a menu of its buttons (data-toolbar decides when).
   // A group knows how many of its buttons show, so one with a single button shows it directly.
   const groups = [...toolbar.querySelectorAll('.tb-group')];
   const shownButtons = (g) => [...g.querySelectorAll('.tb-items button:not(.hidden)')];
@@ -571,6 +642,7 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
   let privacyOn = false;
   let hostOs;
   let canInput = true;
+  let deviceSettings = [];
   function renderMore() {
     const items = [checkItem('Stats', 'Ctrl+Shift+H', statsOn, () => onToggleStats?.(), { close: true, kbd: true })];
     // Ctrl+Alt+Del: any input-capable viewer of a Windows host (needs the secure-desktop service).
@@ -587,6 +659,7 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
         el.checked = on;
       }));
     }
+    if (deviceSettings.length) items.push(menuSeparator(), menuHeading('This device'), ...deviceSettings);
     if (!isOwner) {
       fillMenu(menus.more.panel, items);
       return;
@@ -804,8 +877,21 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
       closeMenus();
       menus[name].menu.api.open();
     },
-    setDeviceItems(items) {
-      fillMenu(menus.device.panel, items);
+    /** The compact toolbar: `forced` on a phone (no choice to offer), else `on` as chosen. */
+    compactToolbar: {
+      get on() { return compactPref; },
+      get forced() { return narrow.matches; },
+      set(on) {
+        compactPref = on;
+        storageSet(COMPACT_KEY, on ? '1' : '0');
+        applyCompact();
+      },
+    },
+    /** `notify` fills the notifications menu; `settings` go in the … menu under This device. */
+    setDeviceItems(notify, settings) {
+      fillMenu(menus.device.panel, notify);
+      deviceSettings = settings;
+      renderMore();
     },
     /** A dot on the device button: something there wants a look (notifications are off). */
     setDeviceHint(on) {

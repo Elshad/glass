@@ -9,12 +9,13 @@ const AWAKE_KEY = 'glass.awake';
 const SMOOTH_KEY = 'glass.smooth';
 const CLIPBOARD_KEY = 'glass.clipboardSync';
 const AWAY_KEY = 'glass.pauseAway';
+const SAFE_AREA_KEY = 'glass.safeArea';
 
 function storage(fn) {
   try { return fn(localStorage); } catch { return undefined; }
 }
 
-export function createDevice({ ui, push, control, log, input, screens, streams, displays, onPause, onPressure, onFloatWindow = () => {}, standalone, sendClip = (c) => control({ t: 'clipboard', text: c.text }) }) {
+export function createDevice({ ui, edges, push, control, log, input, screens, streams, displays, onPause, onPressure, onFloatWindow = () => {}, standalone, sendClip = (c) => control({ t: 'clipboard', text: c.text }) }) {
   const touch = matchMedia('(hover: none)').matches;
   let connected = false;
   let installPrompt; // Chromium's beforeinstallprompt, kept for the menu
@@ -332,6 +333,13 @@ export function createDevice({ ui, push, control, log, input, screens, streams, 
     render();
   });
   const ios = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  // ---- Room for the system bars: the picture kept out from under the status bar and the
+  // home bar (iOS takes taps there, so the bottom of the screen couldn't be reached). On by
+  // default on iPhone and iPad; the space is the browser's safe-area insets (none elsewhere).
+  let safeArea = (storage((s) => s.getItem(SAFE_AREA_KEY)) ?? (ios ? '1' : '0')) === '1';
+  const applySafeArea = () => document.documentElement.toggleAttribute('data-safe-area', safeArea);
+  applySafeArea();
+
   // Installed: ask the browser to keep Glass's storage (the offline copy, notifications).
   if (standalone) navigator.storage?.persist?.().catch(() => {});
 
@@ -361,7 +369,23 @@ export function createDevice({ ui, push, control, log, input, screens, streams, 
         ? 'When an agent needs you, someone asks to connect, or a message comes, even with Glass closed.'
         : 'When a message comes, even with Glass closed.'));
     }
-    items.push(menuSeparator());
+    // The rest are settings for this device, in the … menu.
+    const notify = items.splice(0);
+    if (touch) {
+      items.push(checkItem('Room for system bars', 'status bar and home bar', safeArea, (on) => {
+        safeArea = on;
+        storage((s) => s.setItem(SAFE_AREA_KEY, safeArea ? '1' : '0'));
+        applySafeArea();
+        render();
+      }));
+    }
+    items.push(menuItem('Screen edges', edges.summary(), () => edges.open()));
+    if (!ui.compactToolbar.forced) {
+      items.push(checkItem('Compact toolbar', 'a menu for each group', ui.compactToolbar.on, (on) => {
+        ui.compactToolbar.set(on);
+        render();
+      }));
+    }
     if (fast()) {
       items.push(checkItem('Smooth motion', `${snapHz(refreshHz)} Hz`, smooth, (on) => {
         smooth = on;
@@ -415,11 +439,11 @@ export function createDevice({ ui, push, control, log, input, screens, streams, 
     } else if (ios && !standalone) {
       items.push(menuSeparator(), menuNote('Add Glass to your Home Screen (Share › Add to Home Screen) for full screen and notifications.'));
     }
-    ui.setDeviceItems(items);
+    ui.setDeviceItems(notify, items);
   }
   push.onChange(render);
   // Opening the menu readies picture in picture, so the tap on it can start it at once.
-  for (const id of ['btn-device', 'tb-view']) {
+  for (const id of ['btn-more', 'tb-view']) {
     document.getElementById(id)?.addEventListener('pointerdown', () => pipSupported() && preparePip(), true);
   }
   document.addEventListener('enterpictureinpicture', render, true);

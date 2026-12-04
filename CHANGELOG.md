@@ -10,6 +10,14 @@ December 4, 2026
 - **Fit this device on a closed MacBook.** With the lid closed and no monitor, macOS shows a stand-in display that vanishes when another appears and returns under a new number. Fitting failed, and the picture froze waiting for a display that was gone. Fitting now works there, and a stream whose display disappears moves to the main display within a few seconds. A fit that fails isn't retried on every reconnect.
 - **The web viewer and console are rebuilt on ui-sdk components.** On a phone, settings open as a sheet of switches. A browser viewer on your account signs in with its passkey instead of asking for a token.
 
+### Phones and tablets
+
+- **Room for the status bar and home bar.** On an iPhone or iPad the picture now stays clear of them, so taps up there are the system's and the bottom of the screen can be reached (in the Home Screen app, iOS took those taps). On by default on iOS; … › This device › Room for system bars.
+- **Screen edges.** Bring the picture in from the top, bottom and sides, as a TV's picture size does, with corner marks showing where it ends: … › This device › Screen edges.
+- **Menus as cards on an iPad.** Machines, Displays, Mac shortcuts, ports, notifications and … open as a card of switches and rows with a check on the current choice, instead of a cramped menu; on a phone, as a sheet. Long descriptions wrap instead of being cut off.
+- **Compact toolbar on a tablet or computer.** Each group as one button with a menu, as on a phone: … › This device › Compact toolbar.
+- **The bell is for notifications only.** Smooth motion, keeping the screen awake, picture in picture, the clipboard and the rest moved to … › This device.
+
 ## 0.17.0
 
 December 3, 2026
