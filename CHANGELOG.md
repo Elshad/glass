@@ -2,6 +2,14 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## 0.17.1
+
+December 4, 2026
+
+- **Monitors stay on after Glass restarts.** "Fit this device" turns a Mac's monitor off and stands in for it; if Glass then stopped (an update, a crash, a restart) before putting it back, the monitor stayed dark until it was unplugged. Glass now writes down which monitors it turned off and turns them back on when it starts, and puts the displays back before it stops.
+- **Fit this device on a closed MacBook.** With the lid closed and no monitor, macOS shows a stand-in display that vanishes when another appears and returns under a new number. Fitting failed, and the picture froze waiting for a display that was gone. Fitting now works there, and a stream whose display disappears moves to the main display within a few seconds. A fit that fails isn't retried on every reconnect.
+- **The web viewer and console are rebuilt on ui-sdk components.** On a phone, settings open as a sheet of switches. A browser viewer on your account signs in with its passkey instead of asking for a token.
+
 ## 0.17.0
 
 December 3, 2026

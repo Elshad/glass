@@ -256,6 +256,10 @@ pub async fn run(
     };
     spawn_web(https_listeners, app.clone(), rustls.clone());
     spawn_web(http_listeners, app, rustls);
+    #[cfg(target_os = "macos")]
+    if !crate::testmode::enabled() {
+        tokio::spawn(watch_displays(shared.clone()));
+    }
 
     loop {
         let (incoming, _, _) =
@@ -2090,6 +2094,10 @@ async fn fit(ctx: &SessionCtx, session: u64, size: Option<[u32; 2]>) -> Result<(
             .await?
         }
     };
+    // Gone since (a closed MacBook's stand-in display gets a new id), or the old fit's own
+    // display (it stood in for one that went by itself): the main display.
+    let old_id = old.as_ref().map(|f| f._display.id);
+    let target = target.filter(|&id| Some(id) != old_id && crate::platform::virtual_display::is_online(id));
     let size = size.map(|[w, h]| [w & !3, h & !3]); // even points
     // A new size for the same viewer (it turned): resize the display it has, so the windows
     // on it stay there.
@@ -2120,6 +2128,8 @@ async fn fit(ctx: &SessionCtx, session: u64, size: Option<[u32; 2]>) -> Result<(
     if let Some(old) = old {
         tokio::task::spawn_blocking(move || drop(old)).await?;
     }
+    // What the old fit stood in for may be back under a new id now.
+    let target = target.filter(|&id| crate::platform::virtual_display::is_online(id));
     let Some([w, h]) = size else {
         if had {
             info!("{peer}: displays restored");
@@ -2141,9 +2151,9 @@ async fn fit(ctx: &SessionCtx, session: u64, size: Option<[u32; 2]>) -> Result<(
             let msg = format!("Couldn't fit this device: {e:#}");
             let _ = ctx.ctl_tx.send(ServerMsg::Error { msg });
             // The display it replaces is gone, and what was streaming it needs somewhere to go.
-            if had {
-                set_layout(ctx, Layout::Single(target)).await?;
-            }
+            // Even with no old fit: trying turned the target off and on, which can renumber it.
+            let target = target.filter(|&id| crate::platform::virtual_display::is_online(id));
+            set_layout(ctx, Layout::Single(target)).await?;
             return Ok(());
         }
     };
@@ -2154,8 +2164,9 @@ async fn fit(ctx: &SessionCtx, session: u64, size: Option<[u32; 2]>) -> Result<(
         owner: session,
         _display: display,
     });
-    // Screen capture sees a new display a moment after it appears.
-    for _ in 0..30 {
+    // Screen capture sees a new display a moment after it appears (seconds, when it took a
+    // closed MacBook's stand-in's place).
+    for _ in 0..60 {
         let shared = ctx.shared.clone();
         let listed = tokio::task::spawn_blocking(move || shared.video.displays())
             .await?
@@ -2312,6 +2323,65 @@ fn end_extend(session: u64, shared: Arc<Shared>) {
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (session, shared);
+}
+
+/// A streamed display that's gone for good goes back to the main display, so the picture
+/// doesn't freeze waiting for an id that won't return: a closed MacBook's stand-in display
+/// comes back under a new id whenever the displays change. A few seconds' grace, for one
+/// that's coming back.
+#[cfg(target_os = "macos")]
+async fn watch_displays(shared: Arc<Shared>) {
+    const GRACE: u32 = 3;
+    let mut missing = 0;
+    loop {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        // Fitting or adding a display changes them on purpose, and picks the layout after.
+        let Ok(_one) = DISPLAY_CHANGE.try_lock() else {
+            missing = 0;
+            continue;
+        };
+        let video = shared.clone();
+        let gone = tokio::task::spawn_blocking(move || {
+            let online = crate::platform::virtual_display::online_displays();
+            let streams = video.video.streams();
+            let lost: Vec<u32> = streams.iter().map(|d| d.id).filter(|id| !online.contains(id)).collect();
+            // A streamed window isn't a display.
+            if lost.is_empty() || online.is_empty() {
+                return Vec::new();
+            }
+            let windows = video.video.windows().unwrap_or_default();
+            lost.into_iter().filter(|id| !windows.iter().any(|w| w.id == *id)).collect()
+        })
+        .await
+        .unwrap_or_default();
+        if gone.is_empty() {
+            missing = 0;
+            continue;
+        }
+        missing += 1;
+        if missing < GRACE {
+            continue;
+        }
+        missing = 0;
+        info!("display {gone:?} is gone; back to the main display");
+        let video = shared.clone();
+        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || apply_layout(&video, Layout::Single(None), None)).await {
+            warn!("back to the main display: {e:#}");
+        }
+    }
+}
+
+/// Removes every display Glass added, turning back on any it stood in for: before Glass
+/// stops, so the displays are as they were.
+#[cfg(target_os = "macos")]
+pub fn restore_displays() {
+    let fit = FIT.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let extended = std::mem::take(&mut *EXTENDED.lock().unwrap_or_else(|e| e.into_inner()));
+    if fit.is_some() || !extended.is_empty() {
+        info!("putting the displays back before stopping");
+    }
+    drop(fit);
+    drop(extended);
 }
 
 /// When a session ends, its "fit this device" display goes too.

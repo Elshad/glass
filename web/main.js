@@ -1146,6 +1146,8 @@ function onControl(msg) {
         extended = undefined;
         ui.setExtend({ on: false });
       }
+      // A fit that failed isn't kept, or every reconnect would try it again.
+      if (msg.msg.startsWith("Couldn't fit") && resolutionMode.startsWith('fit:')) setResolution('auto');
       if (msg.msg !== 'unauthorized') ui.toast({ text: msg.msg, kind: 'error', timeout: 6000 });
       log('error', `host: ${msg.msg}`);
       break;
