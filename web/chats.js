@@ -6,9 +6,6 @@
 import { onPress, setPressed } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
-const CWD_KEY = 'glass.chatsCwd';
-const MODE_KEY = 'glass.chatsMode';
-const MODEL_KEY = 'glass.chatsModel';
 
 const MODES = [
   ['default', 'Ask before acting'],
@@ -17,13 +14,6 @@ const MODES = [
   ['bypassPermissions', 'Full access (never asks)'],
 ];
 const STATE_LABEL = { working: 'Working', asking: 'Needs you', idle: 'Ready', ended: 'Ended' };
-
-function stored(key) {
-  try { return localStorage.getItem(key); } catch { return null; }
-}
-function store(key, value) {
-  try { localStorage.setItem(key, value); } catch {}
-}
 
 function el(tag, className, text) {
   const e = document.createElement(tag);
@@ -64,7 +54,11 @@ function duration(ms) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
-export function createChats({ control, toast = () => {}, openTerminal = () => {} }) {
+/**
+ * `prefs` keeps this browser's choices for the machine it's on (`get()`, `set(patch)`):
+ * folder, permissions and model, and the panel and chat it had open.
+ */
+export function createChats({ control, toast = () => {}, openTerminal = () => {}, prefs = { get: () => ({}), set() {} } }) {
   const panel = $('chats');
   const body = $('chats-body');
   const title = $('chats-title');
@@ -85,6 +79,7 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
   let live; // the reply being written, as it streams
   let req = 0;
   let startReq; // the start we asked for, to open when it's started
+  let reopen; // the chat this browser had open here, to open again once the list comes
   const tools = new Map(); // tool id -> its row
   const asks = new Map(); // request id -> its card
 
@@ -148,16 +143,16 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
     cwd.autocomplete = 'off';
     cwd.spellcheck = false;
     cwd.placeholder = '~ (home)';
-    cwd.value = stored(CWD_KEY) ?? '';
-    cwd.addEventListener('change', () => store(CWD_KEY, cwd.value.trim()));
+    cwd.value = prefs.get().cwd ?? '';
+    cwd.addEventListener('change', () => prefs.set({ cwd: cwd.value.trim() }));
     folder.append(cwd);
     const mode = el('label', 'chats-field');
     mode.append(el('span', '', 'Permissions'));
     const modeSelect = el('select');
     modeSelect.id = 'chats-mode';
     for (const [value, label] of MODES) modeSelect.append(new Option(label, value));
-    modeSelect.value = stored(MODE_KEY) ?? 'default';
-    modeSelect.addEventListener('change', () => store(MODE_KEY, modeSelect.value));
+    modeSelect.value = prefs.get().mode ?? 'default';
+    modeSelect.addEventListener('change', () => prefs.set({ mode: modeSelect.value }));
     mode.append(modeSelect);
     opts.append(folder, mode);
     if (p?.models?.length) {
@@ -166,9 +161,9 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
       const modelSelect = el('select');
       modelSelect.id = 'chats-model';
       for (const m of p.models) modelSelect.append(new Option(m.name, m.value));
-      const saved = stored(MODEL_KEY);
+      const saved = prefs.get().model;
       if (saved && p.models.some((m) => m.value === saved)) modelSelect.value = saved;
-      modelSelect.addEventListener('change', () => store(MODEL_KEY, modelSelect.value));
+      modelSelect.addEventListener('change', () => prefs.set({ model: modelSelect.value }));
       model.append(modelSelect);
       opts.append(model);
     }
@@ -206,6 +201,7 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
 
   function openChat(id) {
     current = id;
+    prefs.set({ chat: { id, title: chat(id)?.title } });
     lastN = 0;
     waiting = [];
     tools.clear();
@@ -443,7 +439,10 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
     input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
   });
 
-  back.addEventListener('click', () => renderHome());
+  back.addEventListener('click', () => {
+    prefs.set({ chat: undefined });
+    renderHome();
+  });
   stop.addEventListener('click', () => current && send$({ op: 'interrupt', id: current }));
   $('chats-close').addEventListener('click', () => close());
 
@@ -451,16 +450,19 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
   panel.addEventListener('keydown', (e) => e.stopPropagation());
   panel.addEventListener('keyup', (e) => e.stopPropagation());
 
-  function open() {
+  /** `focus`: not when it reopens by itself (on a tablet that would raise the keyboard). */
+  function open(focus = true) {
     panel.classList.remove('hidden');
     setPressed(toolbarButton, true);
+    prefs.set({ open: true });
     if (!current) {
       if (!providers) checkProviders();
       else renderHome();
     }
-    input.focus({ preventScroll: true });
+    if (focus) input.focus({ preventScroll: true });
   }
   function close() {
+    if (!panel.classList.contains('hidden')) prefs.set({ open: false });
     panel.classList.add('hidden');
     setPressed(toolbarButton, false);
   }
@@ -470,11 +472,25 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
     setAvailable(on) {
       available = on;
       toolbarButton.classList.toggle('hidden', !on);
-      if (!on) close();
+      if (!on) {
+        panel.classList.add('hidden');
+        setPressed(toolbarButton, false);
+      }
     },
-    /** A new session: the host sends the list again; the open chat starts over. */
+    /**
+     * A new session, maybe on another machine: start over as this browser left that one
+     * (the panel open or not, and which chat). The host sends the list next.
+     */
     reset() {
-      if (current && available) openChat(current);
+      current = undefined;
+      chats = [];
+      providers = undefined;
+      checking = false;
+      if (!available) return;
+      const saved = prefs.get();
+      reopen = saved.chat;
+      if (saved.open) open(false);
+      else panel.classList.add('hidden');
     },
     onMessage(msg) {
       switch (msg.op) {
@@ -486,6 +502,17 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
         case 'list':
           chats = msg.chats;
           setBadge();
+          if (reopen) {
+            // The same chat: numbers start over when Glass restarts.
+            const again = chat(reopen.id);
+            const id = again && (!reopen.title || again.title === reopen.title) ? again.id : undefined;
+            reopen = undefined;
+            if (id != null) {
+              openChat(id);
+              break;
+            }
+            prefs.set({ chat: undefined });
+          }
           updateStop();
           if (current && !chat(current)) renderHome();
           else if (current) title.textContent = chat(current).title;

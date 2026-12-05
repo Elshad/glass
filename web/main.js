@@ -14,6 +14,7 @@ import { loadProfile, saveProfile } from './keyboard-profile.js';
 import { answerPasskey } from './passkey.js';
 import { createTerminal } from './terminal.js';
 import { createChats } from './chats.js';
+import { createViewMemory, displayKey, findDisplay } from './view-memory.js';
 import { createAnnotator } from './annotate.js';
 import { createThumbs } from './thumbs.js';
 import { createAgent } from './agent.js';
@@ -86,6 +87,8 @@ const keySink = document.getElementById('keys');
 function storage(fn) {
   try { return fn(localStorage); } catch { return undefined; }
 }
+// What this browser last had on each machine (see view-memory.js).
+const memory = createViewMemory(storage);
 
 // The host prints a link with `#t=<token>`; remember it and drop it from the URL.
 // A magic link carries `#l=<code>` instead: single use, so it's never stored.
@@ -387,11 +390,12 @@ const ui = createUI({
   onOpenMachines: loadMachines,
   onWakeMachine: (m) => control({ t: 'wake', dns: m.dns }),
   onSelectMachine: (m) => switchMachine(machineId(m), m.name),
-  onSelectDisplay: (id) => control(id === 'all' ? { t: 'showAll' } : { t: 'selectDisplay', id }),
+  onSelectDisplay: (id) => selectDisplay(id),
   onSharp: (on) => {
     sharpWanted = on;
     sharpPending = false;
     storage((s) => s.setItem(SHARP_KEY, on ? '1' : '0'));
+    memory.set(profileId(), { sharp: on });
     ui.setSharp({ on });
     control({ t: 'sharp', on });
     // Back to sizing by this screen: the host ignored our viewport while sharp.
@@ -471,7 +475,16 @@ const ui = createUI({
   },
 });
 const terminal = createTerminal({ control, log, toast: (o) => ui.toast(o) });
-const chats = createChats({ control, toast: (o) => ui.toast(o), openTerminal: () => terminal.toggle() });
+const chats = createChats({
+  control,
+  toast: (o) => ui.toast(o),
+  openTerminal: () => terminal.toggle(),
+  // Folder, permissions, model, and whether a chat was open: each machine its own.
+  prefs: {
+    get: () => memory.get(profileId()).chats ?? {},
+    set: (patch) => memory.set(profileId(), { chats: { ...(memory.get(profileId()).chats ?? {}), ...patch } }),
+  },
+});
 // Which display each stream shows, for placing the agent's marker.
 let streamIds = [];
 const agent = createAgent({
@@ -492,7 +505,7 @@ const agent = createAgent({
 });
 const thumbs = createThumbs({
   control,
-  onSelect: (id) => control(id === 'all' ? { t: 'showAll' } : { t: 'selectDisplay', id }),
+  onSelect: (id) => selectDisplay(id),
   names: positionNames,
   screens,
   pictures: () =>
@@ -940,6 +953,14 @@ function onControl(msg) {
       }
       // Nothing being streamed (e.g. capture failed): fall back to the first display.
       if (!msg.streams.length && displays.length) control({ t: 'selectDisplay', id: displays[0].id });
+      // How this browser left this machine: its display (or all), sharp text, picture size.
+      const view = memory.get(profileId());
+      restoreDisplay(view.display, msg);
+      if (typeof view.sharp === 'boolean') sharpWanted = view.sharp;
+      if ((view.resolution === 'auto' || view.resolution === 'native') && view.resolution !== resolutionMode && !resolutionMode.startsWith('fit:')) {
+        resolutionMode = view.resolution;
+        ui.setResolution(resolutionMode);
+      }
       ui.setAudioAvailable(msg.audio);
       input.setHostOs(msg.host_os ?? 'macos');
       input.setViewerTyping(msg.features?.viewer_typing_v1);
@@ -1437,6 +1458,7 @@ function setResolution(mode) {
   } else {
     try { sessionStorage.removeItem('glass.fit'); } catch {}
     storage((s) => s.setItem(RESOLUTION_KEY, mode));
+    memory.set(profileId(), { resolution: mode });
     if (wasFit && !guest) control({ t: 'fit', size: null });
   }
   ui.setResolution(mode);
@@ -1484,6 +1506,30 @@ function fitSizes() {
   return [1, 0.75, 0.5]
     .map((f) => [even(w * f), even(h * f)])
     .filter(([a, b]) => Math.max(a, b) >= 1024 && Math.min(a, b) >= 640 && a <= 7680 && b <= 4320);
+}
+
+/** Shows display `id` (or 'all'), and remembers it for this machine. */
+function selectDisplay(id) {
+  control(id === 'all' ? { t: 'showAll' } : { t: 'selectDisplay', id });
+  const d = displays.find((x) => x.id === id);
+  memory.set(profileId(), { display: id === 'all' ? 'all' : { id, key: d ? displayKey(d) : undefined } });
+}
+
+/**
+ * Back to the display this browser last chose here, if the host shows another. The host
+ * shows one layout to everyone, so a ?display= link, a second display or a view-only link
+ * leaves it be.
+ */
+function restoreDisplay(saved, welcome) {
+  if (displayParam || extended || welcome.perms?.input === false) return;
+  const want = findDisplay(saved, displays);
+  if (want == null) return;
+  const now = welcome.streams.map((d) => d.id);
+  if (now.some((id) => streamedWindows.has(id))) return;
+  const showing = want === 'all' ? now.length >= displays.length : now.length === 1 && now[0] === want;
+  if (showing) return;
+  log('info', 'restoring display', { want });
+  control(want === 'all' ? { t: 'showAll' } : { t: 'selectDisplay', id: want });
 }
 
 function onLayout(streams) {

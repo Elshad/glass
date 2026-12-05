@@ -78,6 +78,41 @@ test.describe('chats', () => {
     await expect(panel.locator('.chats-list')).toHaveCount(0);
   });
 
+  it('a reload opens the chat this browser had open, with its folder remembered', async ({ page, host }) => {
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'glass-chat-')));
+    await page.goto(host.url());
+    await expectVideo(page);
+    await toolbarClick(page, 'btn-chats');
+    const panel = page.locator('#chats');
+    await panel.locator('#chats-cwd').fill(folder);
+    await panel.locator('#chats-cwd').dispatchEvent('change');
+    await panel.locator('textarea').fill('remember me');
+    await panel.locator('textarea').press('Enter');
+    await expect(panel.locator('.ask')).toBeVisible();
+
+    await page.reload();
+    await expectVideo(page);
+    await expect(panel).toBeVisible();
+    await expect(panel.locator('#chats-title')).toHaveText('remember me');
+    await expect(panel.locator('.ask')).toContainText('Allow Bash?');
+    // Still answerable after the reload.
+    await panel.locator('.ask').getByRole('button', { name: 'Allow' }).click();
+    await expect(panel.locator('.chats-note').last()).toContainText('Done');
+
+    // Back to the list: a reload then shows the list, the folder still filled in.
+    await panel.locator('#chats-back').click();
+    await page.reload();
+    await expectVideo(page);
+    await expect(panel.locator('.chats-list')).toContainText('remember me');
+    await expect(panel.locator('#chats-cwd')).toHaveValue(folder);
+
+    // Hidden stays hidden.
+    await panel.locator('#chats-close').click();
+    await page.reload();
+    await expectVideo(page);
+    await expect(panel).toBeHidden();
+  });
+
   it('says when Claude Code is missing', async ({ page }) => {
     const host = await new Host({ env: { GLASS_CLAUDE_PATH: '/nonexistent/claude' } }).start();
     try {
