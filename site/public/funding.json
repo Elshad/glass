@@ -1,0 +1,91 @@
+{
+  "$schema": "https://fundingjson.org/schema/v1.1.0.json",
+  "version": "v1.0.0",
+  "entity": {
+    "type": "individual",
+    "role": "maintainer",
+    "name": "Nathan Tarasiuk",
+    "email": "Ntarasiuk@gmail.com",
+    "description": "I'm a full-stack developer and the creator and sole maintainer of Glass. I build it in the open under the MIT license, ship releases every few days, and answer issues and pull requests from people running it on their own computers.",
+    "webpageUrl": {
+      "url": "https://glassdesk.dev"
+    }
+  },
+  "projects": [
+    {
+      "guid": "glass",
+      "name": "Glass",
+      "description": "Glass is a free, open-source, low-latency remote desktop. Run one command on a Mac or Linux computer (a Windows host is in progress) and control it from an iPad, iPhone or any browser with about 20 ms of delay, with nothing to install on the device in your hands.\n\nMost remote desktops ride video-call pipelines that buffer frames: fine for watching, laggy for typing, dragging and scrolling. Glass streams hardware-encoded video straight into the browser over WebRTC, with a touch and keyboard interface built for tablets and phones. It runs privately over Tailscale with no cloud relay, so the picture and input never pass through anyone else's server.\n\nGlass also ships an MCP server, so AI agents can use a real computer's screen, pointer and keyboard while its owner watches live and can pause or stop them.\n\nIt is written in Rust (ScreenCaptureKit and VideoToolbox on macOS, PipeWire on Linux) with a dependency-free web viewer.",
+      "webpageUrl": {
+        "url": "https://glassdesk.dev"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/Ntarasiuk/glass",
+        "wellKnown": "https://github.com/Ntarasiuk/glass/blob/main/.well-known/funding-manifest-urls"
+      },
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "tags": [
+        "remote-desktop",
+        "screen-sharing",
+        "webrtc",
+        "rust",
+        "macos",
+        "linux",
+        "accessibility",
+        "ai-agents",
+        "developer-tools",
+        "low-latency"
+      ]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "bank",
+        "type": "bank",
+        "address": "",
+        "description": "Direct bank transfer. Email me for details."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "developer-time",
+        "status": "active",
+        "name": "Maintainer time",
+        "description": "Pays for focused part-time work on Glass: finishing the Windows and Linux hosts, security hardening, testing on hardware I don't own, and keeping up with issues and pull requests.",
+        "amount": 50000,
+        "currency": "USD",
+        "frequency": "yearly",
+        "channels": [
+          "bank"
+        ]
+      },
+      {
+        "guid": "test-hardware",
+        "status": "active",
+        "name": "Test hardware",
+        "description": "Displays, GPUs, tablets and phones to test capture, encoding and input across the devices people use Glass on.",
+        "amount": 3000,
+        "currency": "USD",
+        "frequency": "one-time",
+        "channels": [
+          "bank"
+        ]
+      },
+      {
+        "guid": "goodwill",
+        "status": "active",
+        "name": "Goodwill",
+        "description": "Any amount, to say thanks.",
+        "amount": 0,
+        "currency": "USD",
+        "frequency": "one-time",
+        "channels": [
+          "bank"
+        ]
+      }
+    ]
+  }
+}
