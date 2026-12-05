@@ -113,6 +113,47 @@ test.describe('chats', () => {
     await expect(panel).toBeHidden();
   });
 
+  it('shows usage and status, changes permissions mid-chat, and trims steps', async ({ page, host }) => {
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'glass-chat-')));
+    await page.goto(host.url());
+    await expectVideo(page);
+    await toolbarClick(page, 'btn-chats');
+    const panel = page.locator('#chats');
+    await expect(panel.locator('.chats-provider .limits')).toHaveText('5-hour 12% · Weekly 51% used');
+    await expect(panel.locator('#chats-steps')).toBeHidden();
+
+    await panel.locator('#chats-cwd').fill(folder);
+    await panel.locator('textarea').fill('hello');
+    await panel.locator('textarea').press('Enter');
+    await expect(panel.locator('#chats-status')).toHaveText('Waiting for your answer');
+    await expect(page).toHaveTitle(/^\(Needs you\) /);
+
+    // Permissions change for the running chat.
+    await expect(panel.locator('#chats-chip-mode')).toHaveValue('default');
+    await panel.locator('#chats-chip-mode').selectOption('auto');
+    await expect(panel.locator('.chats-note').last()).toHaveText('Permissions: Auto (asks only when risky)');
+    await expect(panel.locator('#chats-chip-mode')).toHaveValue('auto');
+
+    await panel.locator('.ask').getByRole('button', { name: 'Allow' }).click();
+    await expect(panel.locator('.chats-note').last()).toContainText('Done');
+    await expect(panel.locator('#chats-status')).toBeHidden();
+    await expect(page).not.toHaveTitle(/Needs you/);
+
+    // Fewer steps: replies only hides the tool and the in-between reply, keeps the last.
+    const steps = panel.locator('#chats-steps');
+    await steps.click();
+    await expect(steps).toHaveText('Errors only');
+    await expect(panel.locator('.tool')).toBeHidden();
+    await steps.click();
+    await expect(steps).toHaveText('Replies only');
+    await expect(panel.locator('.msg.agent').first()).toBeHidden();
+    await expect(panel.locator('.msg.agent.final')).toBeVisible();
+    // Remembered on this device.
+    await page.reload();
+    await expectVideo(page);
+    await expect(panel.locator('#chats-steps')).toHaveText('Replies only');
+  });
+
   it('says when Claude Code is missing', async ({ page }) => {
     const host = await new Host({ env: { GLASS_CLAUDE_PATH: '/nonexistent/claude' } }).start();
     try {

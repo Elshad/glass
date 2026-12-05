@@ -123,7 +123,40 @@ pub(super) fn chat_args(model: Option<&str>, mode: &str, resume: Option<&str>) -
     a
 }
 
-pub(super) const MODES: &[&str] = &["default", "acceptEdits", "plan", "bypassPermissions"];
+/// `auto`: Claude's own review approves routine steps and asks about risky ones.
+pub(super) const MODES: &[&str] = &["default", "auto", "acceptEdits", "plan", "bypassPermissions"];
+
+/// A change of permission mode in a running chat.
+pub(super) fn set_mode(id: &str, mode: &str) -> String {
+    json!({"type": "control_request", "request_id": id, "request": {"subtype": "set_permission_mode", "mode": mode}}).to_string()
+}
+
+pub(super) fn set_model(id: &str, model: &str) -> String {
+    json!({"type": "control_request", "request_id": id, "request": {"subtype": "set_model", "model": model}}).to_string()
+}
+
+/// Asks for the subscription's limits; the answer's `request_id` starts with `glass-usage`.
+pub(super) fn get_usage(id: &str) -> String {
+    json!({"type": "control_request", "request_id": id, "request": {"subtype": "get_usage"}}).to_string()
+}
+
+/// The windows a subscription is limited in, and their names for people.
+const LIMITS: &[(&str, &str)] = &[("five_hour", "5-hour"), ("seven_day", "Weekly"), ("seven_day_opus", "Weekly Opus"), ("seven_day_sonnet", "Weekly Sonnet")];
+
+/// How much of each limit is used, from a `get_usage` answer (none with an API key).
+pub(super) fn limits(usage: &Value) -> Vec<super::Limit> {
+    LIMITS
+        .iter()
+        .filter_map(|(key, name)| {
+            let w = usage["rate_limits"].get(*key)?;
+            Some(super::Limit {
+                name,
+                used: w.get("utilization_precise").or(w.get("utilization"))?.as_f64()?,
+                resets: w.get("resets_at").and_then(Value::as_str).map(str::to_owned),
+            })
+        })
+        .collect()
+}
 
 pub(super) fn initialize(id: &str) -> String {
     json!({"type": "control_request", "request_id": id, "request": {"subtype": "initialize", "hooks": null}}).to_string()
@@ -178,6 +211,8 @@ pub(super) enum Out {
     Done(Value),
     /// It asked for something we don't do.
     Unsupported(String),
+    /// Its answer to `get_usage`.
+    Usage(Value),
 }
 
 fn clip(s: &str) -> String {
@@ -337,6 +372,13 @@ pub(super) fn parse(line: &str) -> Vec<Out> {
             });
             vec![Out::Ask { request: id, event, input }]
         }
+        "control_response" => {
+            let r = &m["response"];
+            match r["request_id"].as_str() {
+                Some(id) if id.starts_with("glass-usage") && r["subtype"] == "success" => vec![Out::Usage(r["response"].clone())],
+                _ => Vec::new(),
+            }
+        }
         "control_cancel_request" => s(&m, "request_id").map(Out::Cancel).into_iter().collect(),
         _ => Vec::new(),
     }
@@ -355,6 +397,7 @@ pub(super) async fn probe() -> Provider {
         plan: None,
         error: None,
         models: Vec::new(),
+        limits: Vec::new(),
     };
     let Some(exe) = executable() else {
         p.error = Some("Claude Code isn't installed on this computer.".into());
@@ -375,15 +418,25 @@ pub(super) async fn probe() -> Provider {
         return p;
     };
     let answer = async {
-        stdin.write_all(format!("{}\n", initialize("glass-probe")).as_bytes()).await.ok()?;
+        stdin.write_all(format!("{}\n{}\n", initialize("glass-probe"), get_usage("glass-usage-probe")).as_bytes()).await.ok()?;
         let mut lines = BufReader::new(stdout).lines();
+        let (mut init, mut usage) = (None, None);
         while let Ok(Some(line)) = lines.next_line().await {
             let Ok(m) = serde_json::from_str::<Value>(&line) else { continue };
-            if m["type"] == "control_response" && m["response"]["request_id"] == "glass-probe" {
-                return Some(m["response"].clone());
+            if m["type"] != "control_response" {
+                continue;
+            }
+            match m["response"]["request_id"].as_str() {
+                Some("glass-probe") => init = Some(m["response"].clone()),
+                Some("glass-usage-probe") => usage = Some(m["response"].clone()),
+                _ => {}
+            }
+            // Usage is a nicety: initialize failing or done with it is enough.
+            if init.as_ref().is_some_and(|i| i["subtype"] != "success") || (init.is_some() && usage.is_some()) {
+                break;
             }
         }
-        None
+        init.map(|i| (i, usage))
     };
     let answer = tokio::time::timeout(PROBE_TIMEOUT, answer).await;
     let _ = child.start_kill();
@@ -391,10 +444,15 @@ pub(super) async fn probe() -> Provider {
     match answer {
         Err(_) => p.error = Some("Claude Code took too long to answer.".into()),
         Ok(None) => p.error = Some("Claude Code stopped before saying who it's signed in as.".into()),
-        Ok(Some(r)) if r["subtype"] != "success" => {
+        Ok(Some((r, _))) if r["subtype"] != "success" => {
             p.error = Some(r["error"].as_str().unwrap_or("Claude Code couldn't start.").to_owned())
         }
-        Ok(Some(r)) => read_initialize(&mut p, &r["response"]),
+        Ok(Some((r, usage))) => {
+            read_initialize(&mut p, &r["response"]);
+            if let Some(u) = usage.filter(|u| u["subtype"] == "success") {
+                p.limits = limits(&u["response"]);
+            }
+        }
     }
     p
 }
@@ -487,6 +545,19 @@ mod tests {
         let mut p = Provider::default();
         read_initialize(&mut p, &json!({"account": {"apiProvider": "bedrock"}}));
         assert!(p.signed_in, "a cloud provider's own credentials");
+    }
+
+    #[test]
+    fn reads_limits() {
+        let usage = json!({"rate_limits": {"five_hour": null, "seven_day": {"utilization": 51, "utilization_precise": 51.5, "resets_at": "2026-12-09T12:59:59Z"}}});
+        let l = limits(&usage);
+        assert_eq!(l.len(), 1);
+        assert_eq!((l[0].name, l[0].used), ("Weekly", 51.5));
+        assert!(limits(&json!({"rate_limits_available": false})).is_empty());
+        let answer = r#"{"type":"control_response","response":{"subtype":"success","request_id":"glass-usage-3","response":{"rate_limits":{}}}}"#;
+        assert!(matches!(&parse(answer)[..], [Out::Usage(_)]));
+        let other = r#"{"type":"control_response","response":{"subtype":"success","request_id":"glass-init-1","response":{}}}"#;
+        assert!(parse(other).is_empty());
     }
 
     #[test]

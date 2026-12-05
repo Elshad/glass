@@ -17,6 +17,12 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       account: { email: 'test@example.com', subscriptionType: 'Claude Max', apiProvider: 'firstParty' },
       models: [{ value: 'default', displayName: 'Default (recommended)' }, { value: 'haiku', displayName: 'Haiku' }],
     } } });
+  } else if (m.type === 'control_request' && m.request.subtype === 'get_usage') {
+    say({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {
+      rate_limits: { five_hour: { utilization: 12, resets_at: '2026-12-04T20:00:00Z' }, seven_day: { utilization: 51, resets_at: '2026-12-08T00:00:00Z' } },
+    } } });
+  } else if (m.type === 'control_request' && ['set_permission_mode', 'set_model'].includes(m.request.subtype)) {
+    say({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id } });
   } else if (m.type === 'control_request' && m.request.subtype === 'interrupt') {
     say({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id } });
     say({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'Interrupted', duration_ms: 10 });
