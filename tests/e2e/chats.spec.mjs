@@ -1,0 +1,93 @@
+// Chats with Claude Code on the host, from the viewer: a stand-in `claude` (fixtures/
+// fake-claude.mjs) speaks the stream-json protocol the real one does.
+
+import { mkdtempSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Host, expectVideo, test, expect, toolbarClick } from './harness.mjs';
+
+const FAKE = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-claude.mjs');
+
+const it = test.extend({
+  host: async ({}, use) => {
+    const host = await new Host({ env: { GLASS_CLAUDE_PATH: FAKE, SHELL: '/bin/sh' } }).start();
+    await use(host);
+    await host.stop();
+  },
+});
+
+test.describe('chats', () => {
+  it('starts a chat, asks before running a command, and keeps it for the next viewer', async ({ page, host, browser }) => {
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'glass-chat-')));
+    await page.goto(host.url());
+    await expectVideo(page);
+    await toolbarClick(page, 'btn-chats');
+    const panel = page.locator('#chats');
+    await expect(panel).toBeVisible();
+    await expect(panel.locator('.chats-provider')).toContainText('Claude Code 9.9.9');
+    await expect(panel.locator('.chats-provider')).toContainText('Claude Max · test@example.com');
+
+    await panel.locator('#chats-cwd').fill(folder);
+    await panel.locator('#chats-model').selectOption('haiku');
+    await panel.locator('textarea').fill('hello there');
+    await panel.locator('textarea').press('Enter');
+
+    await expect(panel.locator('.msg.user')).toHaveText('hello there');
+    await expect(panel.locator('.tool .name')).toHaveText('Bash');
+    const ask = panel.locator('.ask');
+    await expect(ask).toContainText('Allow Bash?');
+    await expect(ask.locator('pre')).toContainText('echo "hello there"');
+    await expect(page.locator('#btn-chats')).toHaveClass(/asking/);
+    // Typing in the chat never reaches the remote desktop.
+    expect((await host.input('keydown')).events).toHaveLength(0);
+
+    await ask.getByRole('button', { name: 'Allow' }).click();
+    await expect(ask).toContainText('Allowed');
+    await expect(panel.locator('.msg.agent').last()).toContainText(`All done, from ${folder}`);
+    await expect(panel.locator('.msg.agent strong')).toHaveText('done');
+    await expect(panel.locator('.chats-note').last()).toContainText('Done · 3s');
+    await expect(page.locator('#btn-chats')).not.toHaveClass(/asking/);
+
+    // Another of the owner's viewers finds the chat on the computer, whole.
+    const other = await browser.newPage();
+    await other.goto(host.url());
+    await expectVideo(other);
+    await toolbarClick(other, 'btn-chats');
+    const list = other.locator('#chats .chats-list');
+    await expect(list).toContainText('hello there');
+    await expect(list).toContainText('Ready');
+    await list.locator('button').first().click();
+    await expect(other.locator('#chats .msg.user')).toHaveText('hello there');
+    await expect(other.locator('#chats .ask')).toContainText('Allowed');
+
+    // A second turn, denied from the second viewer with a note; the first sees it too.
+    await other.locator('#chats textarea').fill('again');
+    await other.locator('#chats textarea').press('Enter');
+    const second = other.locator('#chats .ask').nth(1);
+    await second.locator('input').fill('not now');
+    await second.getByRole('button', { name: 'Deny' }).click();
+    await expect(other.locator('#chats .msg.agent').last()).toContainText('Okay, I won’t.');
+    await expect(panel.locator('.ask').nth(1)).toContainText('Denied');
+    await expect(panel.locator('.tool.failed')).toHaveCount(1);
+    await other.close();
+
+    // Closing it ends it everywhere.
+    await panel.locator('#chats-back').click();
+    await panel.locator('.chats-list .close').click();
+    await expect(panel.locator('.chats-list')).toHaveCount(0);
+  });
+
+  it('says when Claude Code is missing', async ({ page }) => {
+    const host = await new Host({ env: { GLASS_CLAUDE_PATH: '/nonexistent/claude' } }).start();
+    try {
+      await page.goto(host.url());
+      await expectVideo(page);
+      await toolbarClick(page, 'btn-chats');
+      await expect(page.locator('#chats .chats-provider')).toContainText('Claude Code isn’t installed here.');
+      await expect(page.locator('#chats textarea')).toBeDisabled();
+    } finally {
+      await host.stop();
+    }
+  });
+});

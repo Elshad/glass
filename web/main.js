@@ -13,6 +13,7 @@ import { createChat } from './chat.js';
 import { loadProfile, saveProfile } from './keyboard-profile.js';
 import { answerPasskey } from './passkey.js';
 import { createTerminal } from './terminal.js';
+import { createChats } from './chats.js';
 import { createAnnotator } from './annotate.js';
 import { createThumbs } from './thumbs.js';
 import { createAgent } from './agent.js';
@@ -470,6 +471,7 @@ const ui = createUI({
   },
 });
 const terminal = createTerminal({ control, log, toast: (o) => ui.toast(o) });
+const chats = createChats({ control, toast: (o) => ui.toast(o), openTerminal: () => terminal.toggle() });
 // Which display each stream shows, for placing the agent's marker.
 let streamIds = [];
 const agent = createAgent({
@@ -999,6 +1001,8 @@ function onControl(msg) {
       }
       terminal.reset();
       terminal.setAvailable(Boolean(msg.perms?.owner && msg.features?.terminal));
+      chats.setAvailable(Boolean(msg.perms?.owner && msg.features?.chats));
+      chats.reset();
       // Forwarded ports are this page's host's, over plain HTTPS on the tailnet.
       ui.setPorts(msg.perms?.owner && !remoteKey && currentHost === homeHost ? msg.features?.forward_ports ?? [] : [], portUrl);
       annotator.setSession(msg.session);
@@ -1121,6 +1125,9 @@ function onControl(msg) {
       break;
     case 'term':
       terminal.onMessage(msg);
+      break;
+    case 'chats':
+      chats.onMessage(msg);
       break;
     case 'fileSaved':
       files.onFileSaved();

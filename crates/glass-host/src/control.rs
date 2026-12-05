@@ -110,6 +110,8 @@ pub enum ClientMsg {
     },
     /// A shell on the host. Owner only.
     Term(crate::terminal::ClientTerm),
+    /// Chats with coding agents on the host (Claude Code). Owner only.
+    Chats(crate::chats::ClientChat),
     /// Start or stop recording this session's video on the host. Owner only.
     Record { on: bool },
     /// Sharp text: native size, a finer encoding policy and (HEVC) 4:2:2 colour, for
@@ -287,6 +289,7 @@ pub enum ServerMsg {
     Annotate { sender: u64, stroke: serde_json::Value },
     AnnotateClear { sender: u64 },
     Term(crate::terminal::ServerTerm),
+    Chats(crate::chats::ServerChat),
     /// The video codec changed; a keyframe in the new codec follows.
     Codec { codec: &'static str },
     Recording { on: bool, path: Option<String> },
@@ -391,6 +394,8 @@ pub struct Features {
     pub mic_install: bool,
     pub windows: bool,
     pub terminal: bool,
+    /// Chats with coding agents on the host (`chats`): owners, wherever the terminal is allowed.
+    pub chats: bool,
     pub restart: bool,
     pub record: bool,
     pub hevc: bool,

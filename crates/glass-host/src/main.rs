@@ -8,6 +8,7 @@ mod computer;
 mod admin;
 mod acl;
 mod approval;
+mod chats;
 mod browse;
 mod clips;
 mod codec;
