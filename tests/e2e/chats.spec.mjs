@@ -26,6 +26,10 @@ test.describe('chats', () => {
     const panel = page.locator('#chats');
     await expect(panel).toBeVisible();
     await expect(panel.locator('.chats-provider')).toContainText('Claude Code 9.9.9');
+    // Claude's mark, since Claude Code is here.
+    await expect(page.locator('#btn-chats .logo-claude')).toBeVisible();
+    await expect(page.locator('#btn-chats .logo-generic')).toBeHidden();
+    await expect(panel.locator('.chats-provider .logo')).toBeVisible();
     await expect(panel.locator('.chats-provider')).toContainText('Claude Max · test@example.com');
 
     await panel.locator('#chats-cwd').fill(folder);
@@ -179,6 +183,8 @@ test.describe('chats', () => {
       await toolbarClick(page, 'btn-chats');
       await expect(page.locator('#chats .chats-provider')).toContainText('Claude Code isn’t installed here.');
       await expect(page.locator('#chats textarea')).toBeDisabled();
+      await expect(page.locator('#btn-chats .logo-generic')).toBeVisible();
+      await expect(page.locator('#btn-chats .logo-claude')).toBeHidden();
     } finally {
       await host.stop();
     }

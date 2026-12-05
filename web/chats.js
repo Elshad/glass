@@ -195,7 +195,9 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
     } else {
       card.classList.add('ok');
       const who = [p.plan, p.account].filter(Boolean).join(' · ');
-      card.append(el('strong', '', `Claude Code ${p.version ?? ''}`.trim()), el('span', '', who ? `Uses this computer’s subscription: ${who}` : 'Signed in on this computer'));
+      const name = el('strong', '', `Claude Code ${p.version ?? ''}`.trim());
+      name.prepend(logo());
+      card.append(name, el('span', '', who ? `Uses this computer’s subscription: ${who}` : 'Signed in on this computer'));
       const used = limitsText(p.limits);
       if (used) {
         const line = el('span', 'limits', used);
@@ -265,6 +267,25 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
       }
       body.append(list);
     }
+  }
+
+  function logo() {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('class', 'logo');
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', '#logo-claude');
+    svg.append(use);
+    return svg;
+  }
+
+  /** Claude's mark on the button only once Claude Code is found here. */
+  function setLogo() {
+    const found = Boolean(claude()?.installed);
+    toolbarButton.querySelector('.logo-claude').classList.toggle('hidden', !found);
+    toolbarButton.querySelector('.logo-generic').classList.toggle('hidden', found);
+    toolbarButton.title = found ? 'Claude' : 'Coding agent';
   }
 
   function checkProviders(refresh = false) {
@@ -578,7 +599,10 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
       chats = [];
       providers = undefined;
       checking = false;
+      setLogo();
       if (!available) return;
+      // Which agents are here, for the button's logo.
+      checkProviders();
       const saved = prefs.get();
       reopen = saved.chat;
       if (saved.open) open(false);
@@ -589,6 +613,7 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
         case 'providers':
           providers = msg.providers;
           checking = false;
+          setLogo();
           if (!current && !panel.classList.contains('hidden')) renderHome();
           break;
         case 'list':
