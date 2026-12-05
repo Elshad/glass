@@ -13,7 +13,7 @@ const it = test.extend({
 
 const remembered = (page) =>
   page.evaluate(() => {
-    const key = Object.keys(localStorage).find((k) => k.startsWith('glass.view.'));
+    const key = Object.keys(localStorage).find((k) => k.startsWith('glass.view.') && !k.endsWith('elsewhere:1'));
     return key ? JSON.parse(localStorage.getItem(key)) : null;
   });
 
@@ -27,7 +27,8 @@ it('a returning browser gets its display back', async ({ page, host, browser }) 
   // Another device (its own storage) picks one display: the host shows that to everyone.
   const other = await (await browser.newContext()).newPage();
   await other.goto(host.url());
-  await expectVideo(other);
+  // The host is showing both, as this browser chose.
+  await expectVideo(other, 2);
   await pickMenuItem(other, 'btn-displays', 'Right display');
   await expectVideo(other, 1);
   expect((await remembered(other)).display).toMatchObject({ key: expect.any(String) });
