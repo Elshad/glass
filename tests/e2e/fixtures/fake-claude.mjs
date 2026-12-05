@@ -21,6 +21,9 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     say({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {
       rate_limits: { five_hour: { utilization: 12, resets_at: '2026-12-04T20:00:00Z' }, seven_day: { utilization: 51, resets_at: '2026-12-08T00:00:00Z' } },
     } } });
+  } else if (m.type === 'control_request' && m.request.mode === 'bypassPermissions' && !process.argv.includes('--allow-dangerously-skip-permissions')) {
+    // As the real one: full access only if it was allowed at launch.
+    say({ type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'Cannot set permission mode to bypassPermissions because the session was not launched with --dangerously-skip-permissions' } });
   } else if (m.type === 'control_request' && ['set_permission_mode', 'set_model'].includes(m.request.subtype)) {
     say({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id } });
   } else if (m.type === 'control_request' && m.request.subtype === 'interrupt') {

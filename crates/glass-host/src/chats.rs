@@ -173,6 +173,8 @@ struct Chat {
     working: bool,
     /// Open permission questions: request id to the tool input to allow it with.
     asks: HashMap<String, Value>,
+    /// Settings asked for but not yet confirmed: the request, and what to go back to.
+    undo: HashMap<String, (Option<String>, Option<Option<String>>)>,
     updated: u64,
     /// When the turn under way started.
     turn: Option<Instant>,
@@ -323,13 +325,27 @@ pub async fn handle(msg: ClientChat, out: &mpsc::UnboundedSender<ServerMsg>) -> 
             if let Some(mode) = mode.filter(|m| claude::MODES.contains(&m.as_str()) && *m != chat.mode) {
                 if let Some(p) = &chat.proc {
                     let _ = p.stdin.send(claude::set_mode(&tag, &mode));
+                    chat.undo.insert(tag.clone(), (Some(chat.mode.clone()), None));
                 }
                 chat.mode = mode.clone();
                 emit(chat, json!({"kind": "config", "mode": mode}));
+                // Full access means no more permission asks, including the ones already waiting
+                // (its questions to you still wait).
+                if mode == "bypassPermissions" {
+                    let waiting: Vec<_> = chat.asks.iter().filter(|(_, i)| i.get("questions").is_none()).map(|(r, _)| r.clone()).collect();
+                    for request in waiting {
+                        let Some(input) = chat.asks.remove(&request) else { continue };
+                        if let Some(p) = &chat.proc {
+                            let _ = p.stdin.send(claude::permission(&request, &input, true, None, None));
+                        }
+                        emit(chat, json!({"kind": "answered", "request": request, "allow": true}));
+                    }
+                }
             }
             if let Some(model) = model.filter(|m| !m.is_empty() && Some(m) != chat.model.as_ref()) {
                 if let Some(p) = &chat.proc {
                     let _ = p.stdin.send(claude::set_model(&format!("{tag}-model"), &model));
+                    chat.undo.insert(format!("{tag}-model"), (None, Some(chat.model.clone())));
                 }
                 chat.model = Some(model.clone()).filter(|m| m != "default");
                 emit(chat, json!({"kind": "config", "model": model}));
@@ -399,6 +415,7 @@ fn start(cwd: &str, model: Option<String>, mode: Option<String>, text: &str) -> 
         proc: None,
         working: false,
         asks: HashMap::new(),
+        undo: HashMap::new(),
         updated: now_ms(),
         turn: None,
     };
@@ -543,6 +560,7 @@ fn on_line(id: u64, run: u64, line: &str) {
                 chat.working = false;
                 // A question it was waiting on no longer is.
                 chat.asks.clear();
+                chat.undo.clear();
                 // A long turn's end is worth a notification (a short one, you saw).
                 if chat.turn.take().is_some_and(|t| t.elapsed() >= NOTIFY_AFTER) {
                     let title = if e["ok"] == true { "Claude finished" } else { "Claude stopped" };
@@ -567,6 +585,19 @@ fn on_line(id: u64, run: u64, line: &str) {
                     }
                     broadcast(ServerChat::Limits { limits });
                 }
+            }
+            claude::Out::Refused(request, why) => {
+                let (mode, model) = chat.undo.remove(&request).unwrap_or_default();
+                if let Some(mode) = mode {
+                    chat.mode = mode;
+                    emit(chat, json!({"kind": "config", "mode": chat.mode}));
+                }
+                if let Some(model) = model {
+                    emit(chat, json!({"kind": "config", "model": model.clone().unwrap_or_else(|| "default".into())}));
+                    chat.model = model;
+                }
+                emit(chat, json!({"kind": "error", "text": format!("Couldn’t change it: {why}")}));
+                changed = true;
             }
             claude::Out::Unsupported(request) => {
                 if let Some(p) = &chat.proc {

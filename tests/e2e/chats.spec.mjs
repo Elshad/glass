@@ -154,6 +154,23 @@ test.describe('chats', () => {
     await expect(panel.locator('#chats-steps')).toHaveText('Replies only');
   });
 
+  it('full access, chosen while it asks, allows what it was waiting on', async ({ page, host }) => {
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'glass-chat-')));
+    await page.goto(host.url());
+    await expectVideo(page);
+    await toolbarClick(page, 'btn-chats');
+    const panel = page.locator('#chats');
+    await panel.locator('#chats-cwd').fill(folder);
+    await panel.locator('textarea').fill('go');
+    await panel.locator('textarea').press('Enter');
+    await expect(panel.locator('.ask')).toContainText('Allow Bash?');
+    await panel.locator('#chats-chip-mode').selectOption('bypassPermissions');
+    await expect(panel.locator('.ask')).toContainText('Allowed');
+    await expect(panel.locator('.chats-note').last()).toContainText('Done');
+    await expect(panel.locator('#chats-chip-mode')).toHaveValue('bypassPermissions');
+    await expect(panel.locator('.chats-note.bad')).toHaveCount(0);
+  });
+
   it('says when Claude Code is missing', async ({ page }) => {
     const host = await new Host({ env: { GLASS_CLAUDE_PATH: '/nonexistent/claude' } }).start();
     try {

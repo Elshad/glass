@@ -110,10 +110,19 @@ pub(super) fn command(exe: &Path, cwd: &Path, args: &[String]) -> Command {
 }
 
 /// The arguments for a chat: asks come to us (`stdio`), text streams as it's written.
+/// `--allow-dangerously-skip-permissions` only lets a chat be switched to full access later
+/// (Claude Code refuses that otherwise); it starts in `mode`.
 pub(super) fn chat_args(model: Option<&str>, mode: &str, resume: Option<&str>) -> Vec<String> {
-    let mut a: Vec<String> = ["--include-partial-messages", "--permission-prompt-tool", "stdio", "--permission-mode", mode]
-        .map(String::from)
-        .into();
+    let mut a: Vec<String> = [
+        "--include-partial-messages",
+        "--permission-prompt-tool",
+        "stdio",
+        "--allow-dangerously-skip-permissions",
+        "--permission-mode",
+        mode,
+    ]
+    .map(String::from)
+    .into();
     if let Some(m) = model.filter(|m| !m.is_empty() && *m != "default") {
         a.extend(["--model".into(), m.into()]);
     }
@@ -213,6 +222,8 @@ pub(super) enum Out {
     Unsupported(String),
     /// Its answer to `get_usage`.
     Usage(Value),
+    /// It turned down a change of permissions or model (`glass-set…`): the request and why.
+    Refused(String, String),
 }
 
 fn clip(s: &str) -> String {
@@ -376,6 +387,9 @@ pub(super) fn parse(line: &str) -> Vec<Out> {
             let r = &m["response"];
             match r["request_id"].as_str() {
                 Some(id) if id.starts_with("glass-usage") && r["subtype"] == "success" => vec![Out::Usage(r["response"].clone())],
+                Some(id) if id.starts_with("glass-set") && r["subtype"] == "error" => {
+                    vec![Out::Refused(id.into(), r["error"].as_str().unwrap_or("Claude Code said no.").into())]
+                }
                 _ => Vec::new(),
             }
         }
@@ -556,6 +570,8 @@ mod tests {
         assert!(limits(&json!({"rate_limits_available": false})).is_empty());
         let answer = r#"{"type":"control_response","response":{"subtype":"success","request_id":"glass-usage-3","response":{"rate_limits":{}}}}"#;
         assert!(matches!(&parse(answer)[..], [Out::Usage(_)]));
+        let no = r#"{"type":"control_response","response":{"subtype":"error","request_id":"glass-set-1","error":"Nope"}}"#;
+        assert_eq!(parse(no), vec![Out::Refused("glass-set-1".into(), "Nope".into())]);
         let other = r#"{"type":"control_response","response":{"subtype":"success","request_id":"glass-init-1","response":{}}}"#;
         assert!(parse(other).is_empty());
     }
