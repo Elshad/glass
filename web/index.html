@@ -709,6 +709,7 @@
       color: var(--text); font: inherit; cursor: pointer;
     }
     #agent-bar button:hover { background: var(--surface-hover); }
+    #agent-follow[aria-pressed="true"] { background: rgb(92 178 255 / 0.18); color: var(--accent); }
     #agent-stop { color: var(--bad) !important; }
     #agent-bar[data-state="stopped"] #agent-stop { color: var(--text) !important; }
     #agent-asks { display: grid; gap: 8px; width: min(380px, 100%); }
@@ -964,6 +965,7 @@
       <ui-collapsible-trigger><button id="agent-summary" type="button"><span class="dot" aria-hidden="true"></span><span id="agent-label">Agent working</span></button></ui-collapsible-trigger>
       <ui-collapsible-panel hidden><ol id="agent-recent" aria-label="Agent's recent steps"></ol></ui-collapsible-panel>
     </ui-collapsible>
+    <ui-toggle><button id="agent-follow" type="button" title="Zoom to where the agent works">Follow</button></ui-toggle>
     <ui-button><button id="agent-pause" type="button">Pause</button></ui-button>
     <ui-button><button id="agent-stop" type="button">Stop</button></ui-button>
   </div>

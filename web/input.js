@@ -20,6 +20,8 @@ const TRACKPAD_ACCEL_MAX = 2.2;
 const TOUCH_PRESS_DELAY_MS = 120;
 const CLIPBOARD_WAIT_MS = 1500;
 const MAX_ZOOM = 5;
+/** How long the view takes to ease to where an agent acts. */
+const FOLLOW_MS = 420;
 // A two-finger gesture becomes a pinch once the finger spread changes this much.
 const PINCH_THRESHOLD = 0.08;
 const PASTE_FALLBACK_MS = 150;
@@ -318,6 +320,8 @@ export function attachInput({
 
   /** Scale `s` around the fingers: the point that was under `c0` ends up under `c`. */
   function zoomTo(s, c, start) {
+    userZoomed = performance.now();
+    screens.style.transition = '';
     s = Math.min(MAX_ZOOM, Math.max(1, s));
     const px = (start.c.x - start.zoom.x) / start.zoom.s;
     const py = (start.c.y - start.zoom.y) / start.zoom.s;
@@ -338,8 +342,48 @@ export function attachInput({
   }
 
   function resetZoom() {
+    userZoomed = performance.now();
+    screens.style.transition = '';
     Object.assign(zoom, { s: 1, x: 0, y: 0 });
     applyZoom();
+  }
+
+  // ---- Following an agent: the view eases to where it acts ----
+
+  let userZoomed = -Infinity; // when this person last zoomed or panned (following gives way)
+  let easeTimer;
+
+  /** Moves the view to `to` ({s, x, y}) over `ms`; a gesture cuts it short. */
+  function easeTo(to, ms = FOLLOW_MS) {
+    screens.style.transition = `transform ${ms}ms cubic-bezier(0.16, 1, 0.3, 1)`;
+    Object.assign(zoom, to);
+    applyZoom();
+    clearTimeout(easeTimer);
+    easeTimer = setTimeout(() => {
+      screens.style.transition = '';
+      // Picture positions read mid-move are stale.
+      rects.clear();
+    }, ms + 30);
+    return ms;
+  }
+
+  /**
+   * Shows client point `c` (where it is on the screen now) at zoom `s`: centred, unless
+   * the view is already there and has it comfortably inside. Returns how long the move
+   * takes (0: none).
+   */
+  function focusOn(c, s) {
+    s = Math.min(MAX_ZOOM, Math.max(1, s));
+    const w = screens.clientWidth;
+    const h = screens.clientHeight;
+    if (Math.abs(zoom.s - s) < 0.05) {
+      const m = Math.min(w, h) * 0.22;
+      if (c.x > m && c.x < w - m && c.y > m && c.y < h - m) return 0;
+    }
+    const p = fromClient(c);
+    const x = Math.min(0, Math.max(w - w * s, w / 2 - p.x * s));
+    const y = Math.min(0, Math.max(h - h * s, h / 2 - p.y * s));
+    return easeTo({ s, x, y });
   }
 
   screens.addEventListener('pointermove', (e) => {
@@ -474,6 +518,7 @@ export function attachInput({
     x = Math.min(0, Math.max(w - w * zoom.s, x));
     y = Math.min(0, Math.max(h - h * zoom.s, y));
     if (x !== zoom.x || y !== zoom.y) {
+      screens.style.transition = '';
       zoom.x = x;
       zoom.y = y;
       applyZoom();
@@ -875,6 +920,13 @@ export function attachInput({
     },
     focusKeys,
     resetZoom,
+    focusOn,
+    /** Back to the whole picture, gently (after following an agent). */
+    easeOut: () => (zoom.s === 1 ? 0 : easeTo({ s: 1, x: 0, y: 0 })),
+    /** When this person last zoomed or panned themselves (performance.now()). */
+    userZoomedAt: () => userZoomed,
+    /** A point on the unzoomed screens, where the zoom puts it. */
+    toClient,
     setCtrlAsCmd(on) {
       releaseAllKeys();
       remapCtrl = on;

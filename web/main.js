@@ -487,22 +487,88 @@ const chats = createChats({
 });
 // Which display each stream shows, for placing the agent's marker.
 let streamIds = [];
+/**
+ * Where (x, y) (0..1) on `display` is on this screen, in client pixels, once any zoom
+ * under way has settled: from the layout, which a zoom's transform doesn't change.
+ */
+function locatePoint(display, x, y) {
+  const i = streamIds.indexOf(display);
+  const el = (rtpVideo ? videos : canvases)[i];
+  if (i < 0 || !el) return null;
+  const [w, h] = (videoSizes[i] ?? '').split('×').map(Number);
+  const bw = el.offsetWidth;
+  const bh = el.offsetHeight;
+  if (!w || !h || !bw) return null;
+  // object-fit: contain centres the picture in its box.
+  const scale = Math.min(bw / w, bh / h);
+  const left = el.offsetLeft + (bw - w * scale) / 2;
+  const top = el.offsetTop + (bh - h * scale) / 2;
+  return input.toClient({ x: left + x * w * scale, y: top + y * h * scale });
+}
 const agent = createAgent({
   control,
-  locate(display, x, y) {
-    const i = streamIds.indexOf(display);
-    const el = (rtpVideo ? videos : canvases)[i];
-    if (i < 0 || !el) return null;
-    const [w, h] = (videoSizes[i] ?? '').split('×').map(Number);
-    const r = el.getBoundingClientRect();
-    if (!w || !h || !r.width) return null;
-    // object-fit: contain centres the picture in its box.
-    const scale = Math.min(r.width / w, r.height / h);
-    const left = r.left + (r.width - w * scale) / 2;
-    const top = r.top + (r.height - h * scale) / 2;
-    return { x: left + x * w * scale, y: top + y * h * scale };
+  follow: followAgent,
+  following: {
+    get: () => following,
+    set(on) {
+      following = on;
+      storage((s) => s.setItem(FOLLOW_KEY, on ? '1' : '0'));
+      if (!on) {
+        clearTimeout(followIdle);
+        if (followZoomed) input.easeOut();
+        followZoomed = false;
+      }
+    },
   },
+  locate: locatePoint,
 });
+// ---- Follow the agent: the view zooms to where an agent acts, and back out after ----
+
+const FOLLOW_KEY = 'glass.followAgent'; // '0': off (on by default)
+/** Zoom while following: closer on a small screen, where the whole display is tiny. */
+const followZoom = () => (Math.min(innerWidth, innerHeight) < 600 ? 2.6 : 2);
+/** Back to the whole picture once the agent has been quiet this long. */
+const FOLLOW_IDLE_MS = 6000;
+/** Zooming or panning yourself pauses following for this long. */
+const FOLLOW_PAUSE_MS = 15_000;
+let following = storage((s) => s.getItem(FOLLOW_KEY)) !== '0';
+let followZoomed = false; // the zoom now is following's, not this person's
+let followIdle;
+let followWaiting; // an action on a display that's on its way into view
+
+/**
+ * An agent acted at (x, y) (0..1) on `display`, or somewhere unsaid: bring it into view.
+ * Returns how long the view takes to get there (ms), so its marker lands after it.
+ */
+function followAgent(display, x, y) {
+  if (!following) return 0;
+  const paused = performance.now() - input.userZoomedAt() < FOLLOW_PAUSE_MS;
+  if (paused) {
+    followZoomed = false;
+    return 0;
+  }
+  // Ease out once it has been quiet for a while: but not if this person zoomed meanwhile.
+  clearTimeout(followIdle);
+  followIdle = setTimeout(() => {
+    if (followZoomed && performance.now() - input.userZoomedAt() >= FOLLOW_IDLE_MS) input.easeOut();
+    followZoomed = false;
+  }, FOLLOW_IDLE_MS);
+  if (display == null || x == null) return 0;
+  if (!streamIds.includes(display)) {
+    // On a display not in view: show it (the host shows one layout to everyone), then zoom.
+    // Only the owner moves everyone's view.
+    if (!perms.owner || extended || !displays.some((d) => d.id === display)) return 0;
+    followWaiting = { display, x, y };
+    log('info', 'follow: showing display', { display });
+    control({ t: 'selectDisplay', id: display });
+    return 0;
+  }
+  const at = locatePoint(display, x, y);
+  if (!at) return 0;
+  followZoomed = true;
+  return input.focusOn(at, followZoom());
+}
+
 const thumbs = createThumbs({
   control,
   onSelect: (id) => selectDisplay(id),
@@ -1544,6 +1610,12 @@ function onLayout(streams) {
   showStreams(streams.length);
   ui.renderDisplays(displays, streams.map((d) => d.id));
   streamIds = streams.map((d) => d.id);
+  if (followWaiting && streamIds.includes(followWaiting.display)) {
+    const { display, x, y } = followWaiting;
+    followWaiting = undefined;
+    // Once its picture has a size to place the point in.
+    setTimeout(() => followAgent(display, x, y), 400);
+  }
   thumbs.setDisplays(displays.filter((d) => !streamedWindows.has(d.id)), streams.map((d) => d.id));
 }
 
