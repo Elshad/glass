@@ -20,10 +20,12 @@ export function createKeyBar({ keySink, screens, sendCombo, K, storage, watch })
   const vv = window.visualViewport;
   let auto = storage((s) => s.getItem(AUTO_KEY)) !== '0';
   let canInput = false;
+  let hostTells = true; // the computer can say when a text field has the focus (not Linux)
   let opened = false; // this brought the keyboard up (so it puts it away too)
   let baseline = vv?.height ?? innerHeight; // the visible height with no keyboard
 
   const focused = () => document.activeElement === keySink;
+  const armed = () => auto && canInput && hostTells;
   const quiet = () => keySink.inputMode === 'none'; // focused for later, no keyboard
   const keyboardUp = () => focused() && !quiet() && !!vv && vv.height < baseline - KEYBOARD_MIN_PX;
 
@@ -97,8 +99,9 @@ export function createKeyBar({ keySink, screens, sendCombo, K, storage, watch })
   chipWrap.append(chip);
   chip.addEventListener('click', () => {
     hideChip();
-    keySink.inputMode = '';
+    // Blur before inputmode: blurring sets it back to "none".
     keySink.blur();
+    keySink.inputMode = '';
     keySink.focus({ preventScroll: true });
     opened = true;
   });
@@ -124,24 +127,24 @@ export function createKeyBar({ keySink, screens, sendCombo, K, storage, watch })
   keySink.addEventListener('blur', () => {
     opened = false;
     // Switching back to this app focuses it again: with the keyboard off, unless asked for.
-    keySink.inputMode = auto && canInput ? 'none' : '';
+    keySink.inputMode = armed() ? 'none' : '';
     schedule();
   });
   // A tap on the screen: be focused, keyboard off, ready for the answer about it. (Inside
   // the tap, where iOS lets a field take the focus.)
   const arm = () => {
-    if (!auto || !canInput || focused()) return;
+    if (!armed() || focused()) return;
     keySink.inputMode = 'none';
     keySink.focus({ preventScroll: true });
   };
   screens.addEventListener('touchend', () => arm(), { capture: true, passive: true });
   // The mouse events iOS sends after a tap would move the focus to the (focusable) screen.
   screens.addEventListener('mousedown', (e) => {
-    if (auto && canInput && focused()) e.preventDefault();
+    if (armed() && focused()) e.preventDefault();
   }, { capture: true });
   screens.addEventListener('click', () => arm(), { capture: true });
 
-  const sendWatch = () => watch(auto && canInput);
+  const sendWatch = () => watch(armed());
 
   return {
     /** Connected: whether this viewer can type at all. */
@@ -149,6 +152,16 @@ export function createKeyBar({ keySink, screens, sendCombo, K, storage, watch })
       canInput = input;
       sendWatch();
     },
+    /** Whether the computer can say when a text field has the focus (Linux can't). */
+    setHostTells(tells) {
+      hostTells = tells;
+      sendWatch();
+      if (!tells) {
+        hideChip();
+        if (focused() && quiet()) keySink.blur();
+      }
+    },
+    get available() { return hostTells; },
     get auto() { return auto; },
     setAuto(on) {
       auto = on;
@@ -161,7 +174,7 @@ export function createKeyBar({ keySink, screens, sendCombo, K, storage, watch })
     },
     /** The computer says a text field has the keyboard (or no longer does). */
     textFocus(on) {
-      if (!auto || !canInput) return;
+      if (!armed()) return;
       if (on) {
         if (keyboardUp()) return;
         keySink.inputMode = '';

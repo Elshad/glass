@@ -438,7 +438,7 @@ const ui = createUI({
   fitSizes: () => fitSizes(),
   deviceName: () => deviceLabel().replace(/^.* on /, ''),
   onKeyboard: () => input.focusKeys(),
-  autoKeyboard: keyBar && { on: () => keyBar.auto, set: (on) => keyBar.setAuto(on) },
+  autoKeyboard: keyBar && { available: () => keyBar.available, on: () => keyBar.auto, set: (on) => keyBar.setAuto(on) },
   onUploadFiles: uploadFiles,
   onRequestFiles: () => {
     control({ t: 'pickFiles' });
@@ -1035,6 +1035,7 @@ function onControl(msg) {
       input.setViewerTyping(msg.features?.viewer_typing_v1);
       ui.setHostOs(msg.host_os ?? 'macos');
       applyKeyboard(msg.host_os ?? 'macos');
+      keyBar?.setHostTells((msg.host_os ?? 'macos') !== 'linux');
       files.setHostOs(msg.host_os ?? 'macos');
       if (remoteKey) rememberRemote(msg.computer);
       guest = Boolean(msg.guest);

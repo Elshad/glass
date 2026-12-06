@@ -653,7 +653,7 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
     if (padAvailable) {
       items.push(checkItem('Trackpad and keyboard only', 'Pauses the picture here, for when another screen shows it', padActive, (on) => onPad(on), { close: true }));
     }
-    if (autoKeyboard && canInput) {
+    if (autoKeyboard?.available() && canInput) {
       items.push(checkItem('Keyboard for text fields', 'Opens when a field on the computer gets focus', autoKeyboard.on(), (on, el) => {
         autoKeyboard.set(on);
         el.checked = on;

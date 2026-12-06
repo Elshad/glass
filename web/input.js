@@ -1,7 +1,7 @@
 // Pointer, touch, keyboard and clipboard input → remote input events.
 
 import { Input, penFields, textEvents } from './proto.js';
-import { MAC_KEYCODES, charToKey, KVK_SHIFT } from './keymap.js';
+import { MAC_KEYCODES, NAV_KEYS, charToKey, physicalCode, KVK_SHIFT } from './keymap.js';
 import { log } from './log.js';
 import { pointsPerPx, scrollBatcher, wheelPixels } from './scroll.js';
 
@@ -74,7 +74,10 @@ export function attachInput({
   let windowsHost = false;
   let viewerTyping = false;
   const characterMode = () => macViewer && windowsHost && viewerTyping;
-  const codeOf = (e) => (!macHost ? undefined : pc ? PC[e.code] : swap ? SWAPPED[e.code] : undefined) ?? e.code;
+  const codeOf = (e) => {
+    const code = physicalCode(e);
+    return (!macHost ? undefined : pc ? PC[code] : swap ? SWAPPED[code] : undefined) ?? code;
+  };
   const cmdHeld = (e) => (!macHost ? e.metaKey : pc ? e.ctrlKey : swap ? e.altKey : e.metaKey);
   // Copy and paste: ⌘ on a Mac host; Ctrl on Windows and Linux (and ⌘V still pastes this
   // device's clipboard there, as a Mac viewer expects).
@@ -133,11 +136,10 @@ export function attachInput({
   }
 
   function focusKeys() {
-    // Focused with the keyboard held off (keybar.js): refocus with it on.
-    if (keySink.inputMode === 'none') {
-      keySink.inputMode = '';
-      keySink.blur();
-    }
+    // Focused with the keyboard held off (keybar.js): refocus with it on. Blur first: the
+    // key bar's blur handler sets inputmode back to "none", and Android then shows no keyboard.
+    if (document.activeElement === keySink) keySink.blur();
+    keySink.inputMode = '';
     keySink.focus({ preventScroll: true });
   }
 
@@ -725,7 +727,10 @@ export function attachInput({
       return;
     }
     // An IME is composing (229: the key that starts it): the result comes as compositionend.
-    if (e.isComposing || e.keyCode === 229) return;
+    // Keys that type nothing still go: Android IMEs send arrows with 229 too, and would
+    // otherwise move the caret in the empty key sink instead.
+    if (e.isComposing) return;
+    if (e.keyCode === 229 && !NAV_KEYS.has(physicalCode(e))) return;
     const code = codeOf(e);
     const keycode = MAC_KEYCODES[code];
     if (characterMode() && e.key === 'Dead' && !e.ctrlKey && !e.metaKey && !e.altKey

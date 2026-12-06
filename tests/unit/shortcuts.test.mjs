@@ -35,3 +35,7 @@ test('saved shortcuts round-trip and bad entries are dropped', () => {
   assert.deepEqual(parseCustom(null), []);
   assert.equal(parseCustom('[{"label":"x","codes":["Bogus"]},{"label":"y","codes":[]},{"codes":["KeyA"]}]').length, 0);
 });
+
+test('the recorder takes arrows an Android IME sent without a code', () => {
+  assert.equal(comboFromEvent({ code: '', key: 'ArrowLeft', keyCode: 229 }).keysLabel, '←');
+});
