@@ -313,18 +313,22 @@ it('a Linux computer, which can\'t say when a field has focus, gets no automatic
   }
 });
 
-it('arrows an Android IME sends with keyCode 229 and no code still reach the computer', async ({ page, host }) => {
-  await page.goto(host.url());
-  await expectVideo(page);
-  await host.clearInput();
-  await page.evaluate(() => {
-    for (const type of ['keydown', 'keyup']) {
-      const e = new KeyboardEvent(type, { key: 'ArrowLeft', code: '', bubbles: true, cancelable: true });
-      Object.defineProperty(e, 'keyCode', { get: () => 229 });
-      document.getElementById('keys').dispatchEvent(e);
-    }
+// An IME that takes a hardware key and sends it on (InputConnection.sendKeyEvent) sends it
+// without a scan code, and Chrome then gives it no `code` (web_input_event_builders_android.cc).
+for (const keyCode of [37, 229]) {
+  it(`arrows an Android IME passes on with no code (keyCode ${keyCode}) still reach the computer`, async ({ page, host }) => {
+    await page.goto(host.url());
+    await expectVideo(page);
+    await host.clearInput();
+    await page.evaluate((keyCode) => {
+      for (const type of ['keydown', 'keyup']) {
+        const e = new KeyboardEvent(type, { key: 'ArrowLeft', code: '', bubbles: true, cancelable: true });
+        Object.defineProperty(e, 'keyCode', { get: () => keyCode });
+        document.getElementById('keys').dispatchEvent(e);
+      }
+    }, keyCode);
+    const left = 0x7b;
+    await expect.poll(async () => (await host.input('keydown')).events.map((e) => e.keycode)).toContain(left);
+    await expect.poll(async () => (await host.input('keyup')).events.map((e) => e.keycode)).toContain(left);
   });
-  const left = 0x7b;
-  await expect.poll(async () => (await host.input('keydown')).events.map((e) => e.keycode)).toContain(left);
-  await expect.poll(async () => (await host.input('keyup')).events.map((e) => e.keycode)).toContain(left);
-});
+}
