@@ -35,7 +35,7 @@ case "$(uname -s)-$(uname -m)" in
     TARBALL="glass-latest-darwin-universal.tar.gz"
     ;;
   Linux-x86_64|Linux-aarch64|Linux-arm64)
-    [ -n "${WAYLAND_DISPLAY:-}" ] || info "Glass on Linux needs a Wayland session (Hyprland, GNOME, KDE…); run setup from inside it."
+    [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] || info "Glass on Linux needs a desktop session (Wayland or X11); run setup from inside it."
     arch=$(uname -m)
     [ "$arch" = arm64 ] && arch=aarch64
     TARBALL="glass-latest-linux-$arch.tar.gz"

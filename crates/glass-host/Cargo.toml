@@ -79,6 +79,8 @@ pipewire = "0.10"
 # GPU H.264 (VA-API, NVENC) goes through GStreamer in libglass_gst.so (crates/glass-gst),
 # opened at run time: the host doesn't link GStreamer and starts without it.
 libloading = "0.8"
+# X11 sessions (XFCE, i3, xrdp): MIT-SHM capture, XFIXES cursor, DAMAGE, XTEST input.
+x11rb = { version = "0.13", features = ["shm", "randr", "xfixes", "damage", "xtest"] }
 
 [target.'cfg(windows)'.dependencies]
 # The native viewer's Windows Hello prompt (an IAsyncOperation, from WinRT interop).

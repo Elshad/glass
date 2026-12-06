@@ -2690,6 +2690,7 @@ dependencies = [
  "windows-future 0.3.2",
  "winresource",
  "wtransport",
+ "x11rb",
  "zip",
 ]
 
