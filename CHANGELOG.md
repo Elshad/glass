@@ -2,6 +2,23 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## 0.18.0
+
+December 5, 2026
+
+### Claude Code, from any viewer
+
+- **Chat with Claude Code on the computer you're viewing.** If the computer has Claude Code and is signed in, the toolbar shows Claude's mark: chats run there, on that computer's own subscription, in a folder you choose. Replies stream in, and Claude asks before acting; answer from any of your devices. Chats live on the computer, so they carry on when you disconnect. Owner only, wherever the terminal is allowed.
+- **Ready to use the computer, no setup.** Each chat comes with Glass's tools to see and use the screen, whether or not you added Glass to Claude Code; the chat says if they didn't start.
+- **Permissions and model can change mid-chat**, including Auto (asks only about risky steps) and Full access, which also allows what's waiting.
+- **See only what matters.** A status line says what Claude is doing or that it's waiting for you; the tab title says "(Needs you)". Show every step, only failed ones, or just the replies.
+- **Usage**: the 5-hour and weekly limits in Settings, with a warning near 90%. A notification when a long turn finishes.
+
+### Viewer
+
+- **Follow the agent.** When an agent works on the computer, the viewer zooms to where it acts and eases back out when it's done. Zoom yourself and it waits; turn it off in the agent bar.
+- **Each machine's view is remembered** in the browser: the display you picked, sharp text, picture size, and Claude's settings and open chat.
+
 ## 0.17.1
 
 December 4, 2026
