@@ -62,3 +62,47 @@ test('the shortcut bar sends shortcuts with one tap', async ({ page }) => {
     await host.stop();
   }
 });
+
+test('keyboard capture, once turned on, is asked for again on the first tap after a relaunch', async ({ page }) => {
+  const host = await new Host().start();
+  try {
+    // Fullscreen and Keyboard Lock, recorded rather than real (headless has neither UI).
+    await page.addInitScript(() => {
+      window.__calls = [];
+      let fs = null;
+      Object.defineProperty(document, 'fullscreenElement', { get: () => fs, configurable: true });
+      Element.prototype.requestFullscreen = async function () {
+        window.__calls.push('fullscreen');
+        fs = this;
+        document.dispatchEvent(new Event('fullscreenchange'));
+      };
+      document.exitFullscreen = async () => {
+        window.__calls.push('exit');
+        fs = null;
+        document.dispatchEvent(new Event('fullscreenchange'));
+      };
+      Object.defineProperty(navigator, 'keyboard', { value: { lock: async () => window.__calls.push('lock'), unlock: () => window.__calls.push('unlock') }, configurable: true });
+    });
+    await page.goto(host.url());
+    await expectVideo(page);
+    await page.keyboard.press('Control+Shift+KeyF');
+    await expect.poll(() => page.evaluate(() => window.__calls)).toEqual(['fullscreen', 'lock']);
+    expect(await page.evaluate(() => localStorage.getItem('glass.keyboardCapture'))).toBe('1');
+
+    await page.reload();
+    await expectVideo(page);
+    expect(await page.evaluate(() => window.__calls)).toEqual([]);
+    await page.locator('#screens [data-stream]:not(.hidden)').first().click();
+    await expect.poll(() => page.evaluate(() => window.__calls)).toEqual(['fullscreen', 'lock']);
+
+    // Turned off with the shortcut: forgotten.
+    await page.keyboard.press('Control+Shift+KeyF');
+    await expect.poll(() => page.evaluate(() => window.__calls.at(-1))).toBe('exit');
+    expect(await page.evaluate(() => localStorage.getItem('glass.keyboardCapture'))).toBe('0');
+    await page.locator('#screens [data-stream]:not(.hidden)').first().click();
+    await page.waitForTimeout(200);
+    expect(await page.evaluate(() => window.__calls.filter((c) => c === 'fullscreen').length)).toBe(1);
+  } finally {
+    await host.stop();
+  }
+});
