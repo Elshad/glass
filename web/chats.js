@@ -88,7 +88,8 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
     try { return localStorage.getItem(STEPS_KEY); } catch { return null; }
   })();
   if (!STEPS.some(([v]) => v === steps)) steps = 'all';
-  let lastStep = ''; // what it's doing now, for the status line
+  let lastStep = '';
+  let settingsOpen = false; // what it's doing now, for the status line
 
   let available = false;
   let providers;
@@ -168,21 +169,32 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
 
   // ---- The list and a new chat ----
 
+  /** The list of chats; or, while it's open, the settings for new ones. */
   function renderHome() {
     current = undefined;
     tools.clear();
     asks.clear();
     live = undefined;
-    back.classList.add('hidden');
+    back.classList.toggle('hidden', !settingsOpen);
     $('chats-steps-wrap').classList.add('hidden');
+    $('chats-settings-wrap').classList.toggle('hidden', settingsOpen);
     stop.classList.add('hidden');
-    title.textContent = 'Claude';
+    title.textContent = settingsOpen ? 'Settings' : 'Claude';
     updateStatus();
     updateChips();
     body.replaceChildren();
     body.classList.remove('log');
 
     const p = claude();
+    const ready = Boolean(p?.installed && p?.signedIn);
+    input.disabled = send.disabled = !ready;
+    if (settingsOpen) renderSettings(p);
+    // What's in the way of a chat shows here; the rest is in Settings.
+    else if (!ready) body.append(providerCard(p));
+    if (!settingsOpen) renderList(ready);
+  }
+
+  function providerCard(p) {
     const card = el('div', 'chats-provider');
     if (!p) {
       card.textContent = checking ? 'Checking Claude Code on this computer…' : '';
@@ -211,9 +223,11 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
       again.addEventListener('click', () => checkProviders(true));
       card.append(again);
     }
-    body.append(card);
+    return card;
+  }
 
-    const ready = Boolean(p?.installed && p?.signedIn);
+  function renderSettings(p) {
+    body.append(providerCard(p));
     const opts = el('div', 'chats-options');
     const folder = el('label', 'chats-field');
     folder.append(el('span', '', 'Folder'));
@@ -223,7 +237,7 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
     cwd.spellcheck = false;
     cwd.placeholder = '~ (home)';
     cwd.value = prefs.get().cwd ?? '';
-    cwd.addEventListener('change', () => prefs.set({ cwd: cwd.value.trim() }));
+    cwd.addEventListener('input', () => prefs.set({ cwd: cwd.value.trim() }));
     folder.append(cwd);
     const mode = el('label', 'chats-field');
     mode.append(el('span', '', 'Permissions'));
@@ -247,26 +261,29 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
       opts.append(model);
     }
     body.append(opts);
-    input.disabled = send.disabled = !ready;
+  }
 
-    if (chats.length) {
-      body.append(el('h3', '', 'Chats on this computer'));
-      const list = el('ol', 'chats-list');
-      for (const c of chats) {
-        const li = el('li');
-        const open = button('');
-        open.dataset.id = c.id;
-        open.append(el('span', `state ${c.state}`, STATE_LABEL[c.state] ?? c.state), el('span', 'title', c.title), el('span', 'where', c.cwd));
-        open.addEventListener('click', () => openChat(c.id));
-        const close = button('×', 'close');
-        close.title = 'Close this chat (ends Claude in it)';
-        close.setAttribute('aria-label', `Close ${c.title}`);
-        close.addEventListener('click', () => send$({ op: 'close', id: c.id }));
-        li.append(open, close);
-        list.append(li);
-      }
-      body.append(list);
+  function renderList(ready) {
+    if (!chats.length) {
+      if (ready) body.append(el('p', 'chats-empty', 'Ask Claude to do something on this computer.'));
+      return;
     }
+    body.append(el('h3', '', 'Chats on this computer'));
+    const list = el('ol', 'chats-list');
+    for (const c of chats) {
+      const li = el('li');
+      const open = button('');
+      open.dataset.id = c.id;
+      open.append(el('span', `state ${c.state}`, STATE_LABEL[c.state] ?? c.state), el('span', 'title', c.title), el('span', 'where', c.cwd));
+      open.addEventListener('click', () => openChat(c.id));
+      const close = button('×', 'close');
+      close.title = 'Close this chat (ends Claude in it)';
+      close.setAttribute('aria-label', `Close ${c.title}`);
+      close.addEventListener('click', () => send$({ op: 'close', id: c.id }));
+      li.append(open, close);
+      list.append(li);
+    }
+    body.append(list);
   }
 
   function logo() {
@@ -299,6 +316,8 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
 
   function openChat(id) {
     current = id;
+    settingsOpen = false;
+    $('chats-settings-wrap').classList.add('hidden');
     prefs.set({ chat: { id, title: chat(id)?.title } });
     lastN = 0;
     waiting = [];
@@ -531,9 +550,10 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
       send$({
         op: 'start',
         provider: 'claude',
-        cwd: $('chats-cwd')?.value.trim() ?? '',
-        mode: $('chats-mode')?.value,
-        model: $('chats-model')?.value,
+        // From Settings, saved for this machine.
+        cwd: prefs.get().cwd ?? '',
+        mode: prefs.get().mode ?? 'default',
+        model: claude()?.models?.some((m) => m.value === prefs.get().model) ? prefs.get().model : undefined,
         text,
         req: startReq,
       });
@@ -553,7 +573,12 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
   });
 
   back.addEventListener('click', () => {
+    if (!current) settingsOpen = false;
     prefs.set({ chat: undefined });
+    renderHome();
+  });
+  $('chats-settings').addEventListener('click', () => {
+    settingsOpen = true;
     renderHome();
   });
   stop.addEventListener('click', () => current && send$({ op: 'interrupt', id: current }));

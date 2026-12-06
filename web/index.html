@@ -496,6 +496,8 @@
       padding: 5px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; cursor: pointer;
     }
     #chats header button:hover { background: var(--surface-hover); }
+    #chats-settings { display: grid; place-items: center; color: var(--text-dim) !important; }
+    .chats-empty { margin: 24px 4px; color: var(--text-dim); font-size: 13px; text-align: center; }
     #chats-back { font-size: 20px !important; line-height: 1; padding: 2px 10px 4px !important; margin-left: -8px; }
     #chats-stop { color: var(--danger) !important; }
     #chats-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
@@ -972,6 +974,9 @@
     <header>
       <ui-button><button id="chats-back" type="button" class="hidden" aria-label="All chats" title="All chats">‹</button></ui-button>
       <span id="chats-title">Claude</span>
+      <ui-button id="chats-settings-wrap"><button id="chats-settings" type="button" aria-label="Settings" title="Folder, permissions and model for new chats">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+      </button></ui-button>
       <ui-button class="hidden" id="chats-steps-wrap"><button id="chats-steps" type="button">All steps</button></ui-button>
       <ui-button><button id="chats-stop" type="button" class="hidden">Stop</button></ui-button>
       <ui-button><button id="chats-close" type="button">Hide</button></ui-button>

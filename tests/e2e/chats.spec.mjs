@@ -25,6 +25,10 @@ test.describe('chats', () => {
     await toolbarClick(page, 'btn-chats');
     const panel = page.locator('#chats');
     await expect(panel).toBeVisible();
+    // The home view is just the chats; the provider and new-chat settings are a click away.
+    await expect(panel.locator('.chats-provider')).toHaveCount(0);
+    await panel.locator('#chats-settings').click();
+    await expect(panel.locator('#chats-title')).toHaveText('Settings');
     await expect(panel.locator('.chats-provider')).toContainText('Claude Code 9.9.9');
     // Claude's mark, since Claude Code is here.
     await expect(page.locator('#btn-chats .logo-claude')).toBeVisible();
@@ -88,6 +92,7 @@ test.describe('chats', () => {
     await expectVideo(page);
     await toolbarClick(page, 'btn-chats');
     const panel = page.locator('#chats');
+    await panel.locator('#chats-settings').click();
     await panel.locator('#chats-cwd').fill(folder);
     await panel.locator('#chats-cwd').dispatchEvent('change');
     await panel.locator('textarea').fill('remember me');
@@ -108,7 +113,9 @@ test.describe('chats', () => {
     await page.reload();
     await expectVideo(page);
     await expect(panel.locator('.chats-list')).toContainText('remember me');
+    await panel.locator('#chats-settings').click();
     await expect(panel.locator('#chats-cwd')).toHaveValue(folder);
+    await panel.locator('#chats-back').click();
 
     // Hidden stays hidden.
     await panel.locator('#chats-close').click();
@@ -123,8 +130,9 @@ test.describe('chats', () => {
     await expectVideo(page);
     await toolbarClick(page, 'btn-chats');
     const panel = page.locator('#chats');
-    await expect(panel.locator('.chats-provider .limits')).toHaveText('5-hour 12% · Weekly 51% used');
     await expect(panel.locator('#chats-steps')).toBeHidden();
+    await panel.locator('#chats-settings').click();
+    await expect(panel.locator('.chats-provider .limits')).toHaveText('5-hour 12% · Weekly 51% used');
 
     await panel.locator('#chats-cwd').fill(folder);
     await panel.locator('textarea').fill('hello');
@@ -164,6 +172,7 @@ test.describe('chats', () => {
     await expectVideo(page);
     await toolbarClick(page, 'btn-chats');
     const panel = page.locator('#chats');
+    await panel.locator('#chats-settings').click();
     await panel.locator('#chats-cwd').fill(folder);
     await panel.locator('textarea').fill('go');
     await panel.locator('textarea').press('Enter');
