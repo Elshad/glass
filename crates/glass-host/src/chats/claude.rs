@@ -112,7 +112,10 @@ pub(super) fn command(exe: &Path, cwd: &Path, args: &[String]) -> Command {
 /// The arguments for a chat: asks come to us (`stdio`), text streams as it's written.
 /// `--allow-dangerously-skip-permissions` only lets a chat be switched to full access later
 /// (Claude Code refuses that otherwise); it starts in `mode`.
-pub(super) fn chat_args(model: Option<&str>, mode: &str, resume: Option<&str>) -> Vec<String> {
+/// `glass`: this program, given to Claude as its `glass` MCP server (`glass mcp`), so it can
+/// see and use the computer whether or not you added Glass to Claude Code yourself. Under
+/// that name it stands in for your own entry, so the tools aren't there twice.
+pub(super) fn chat_args(model: Option<&str>, mode: &str, resume: Option<&str>, glass: Option<&Path>) -> Vec<String> {
     let mut a: Vec<String> = [
         "--include-partial-messages",
         "--permission-prompt-tool",
@@ -129,8 +132,14 @@ pub(super) fn chat_args(model: Option<&str>, mode: &str, resume: Option<&str>) -
     if let Some(r) = resume {
         a.extend(["--resume".into(), r.into()]);
     }
+    if let Some(exe) = glass {
+        let config = json!({"mcpServers": {GLASS_SERVER: {"type": "stdio", "command": exe, "args": ["mcp"]}}});
+        a.extend(["--mcp-config".into(), config.to_string()]);
+    }
     a
 }
+
+pub(super) const GLASS_SERVER: &str = "glass";
 
 /// `auto`: Claude's own review approves routine steps and asks about risky ones.
 pub(super) const MODES: &[&str] = &["default", "auto", "acceptEdits", "plan", "bypassPermissions"];
@@ -215,7 +224,7 @@ pub(super) enum Out {
     /// It took back a question.
     Cancel(String),
     /// Its session, model and folder.
-    Init { session: String, model: Option<String> },
+    Init { session: String, model: Option<String>, glass: Option<String> },
     /// The turn is over.
     Done(Value),
     /// It asked for something we don't do.
@@ -307,6 +316,10 @@ pub(super) fn parse(line: &str) -> Vec<Out> {
             Some("init") => vec![Out::Init {
                 session: s(&m, "session_id").unwrap_or_default(),
                 model: s(&m, "model"),
+                glass: m["mcp_servers"]
+                    .as_array()
+                    .and_then(|ss| ss.iter().find(|x| x["name"] == GLASS_SERVER))
+                    .map(|x| x["status"].as_str().unwrap_or("unknown").to_owned()),
             }],
             Some("compact_boundary") => vec![Out::Event(json!({"kind": "note", "text": "Earlier messages were summarized to make room."}))],
             _ => Vec::new(),
@@ -503,8 +516,8 @@ mod tests {
 
     #[test]
     fn reads_a_turn() {
-        let init = r#"{"type":"system","subtype":"init","session_id":"s1","model":"claude-opus-5-5","cwd":"/x"}"#;
-        assert_eq!(parse(init), vec![Out::Init { session: "s1".into(), model: Some("claude-opus-5-5".into()) }]);
+        let init = r#"{"type":"system","subtype":"init","session_id":"s1","model":"claude-opus-5-5","cwd":"/x","mcp_servers":[{"name":"other","status":"connected"},{"name":"glass","status":"failed"}]}"#;
+        assert_eq!(parse(init), vec![Out::Init { session: "s1".into(), model: Some("claude-opus-5-5".into()), glass: Some("failed".into()) }]);
         let delta = r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}},"parent_tool_use_id":null}"#;
         assert_eq!(parse(delta), vec![Out::Delta("Hi".into())]);
         let tool = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Sure."},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls -la\nmore"}}]},"parent_tool_use_id":null}"#;

@@ -42,6 +42,8 @@ test.describe('chats', () => {
     await panel.locator('textarea').press('Enter');
 
     await expect(panel.locator('.msg.user')).toHaveText('hello there');
+    // Glass's own tools came with it.
+    await expect(panel.locator('.chats-note').first()).toContainText('can use this computer');
     await expect(panel.locator('.tool .name')).toHaveText('Bash');
     const ask = panel.locator('.ask');
     await expect(ask).toContainText('Allow Bash?');

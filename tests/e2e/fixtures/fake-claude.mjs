@@ -32,7 +32,11 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   } else if (m.type === 'user') {
     if (!started) {
       started = true;
-      say({ type: 'system', subtype: 'init', session_id: session, model: 'claude-test-1', cwd: process.cwd() });
+      // As the real one: the MCP servers it was given, and whether they started.
+      const i = process.argv.indexOf('--mcp-config');
+      const given = i > 0 ? Object.keys(JSON.parse(process.argv[i + 1]).mcpServers) : [];
+      const mcp_servers = given.map((name) => ({ name, status: 'connected', source: 'dynamic' }));
+      say({ type: 'system', subtype: 'init', session_id: session, model: 'claude-test-1', cwd: process.cwd(), mcp_servers });
     }
     const text = m.message.content;
     for (const piece of ['Looking ', 'into it.']) {

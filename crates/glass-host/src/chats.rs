@@ -463,9 +463,12 @@ fn send(id: u64, text: &str) -> Result<()> {
     Ok(())
 }
 
+const GLASS_OFF: &str = "Glass’s tools didn’t start, so Claude can’t see or use this computer’s screen in this chat.";
+
 fn spawn(chat: &mut Chat) -> Result<Proc> {
     let exe = claude::executable().context("Claude Code isn't installed on this computer.")?;
-    let args = claude::chat_args(chat.model.as_deref(), &chat.mode, chat.session.as_deref());
+    let glass = std::env::current_exe().ok();
+    let args = claude::chat_args(chat.model.as_deref(), &chat.mode, chat.session.as_deref(), glass.as_deref());
     let mut child = claude::command(&exe, &chat.cwd, &args).spawn().with_context(|| format!("Couldn't start {}", exe.display()))?;
     let run = CHATS.next_run.fetch_add(1, Ordering::Relaxed);
     tracing::info!("chats: chat {} started claude in {} (run {run})", chat.id, chat.cwd.display());
@@ -545,11 +548,18 @@ fn on_line(id: u64, run: u64, line: &str) {
                     changed = true;
                 }
             }
-            claude::Out::Init { session, model } => {
+            claude::Out::Init { session, model, glass } => {
                 let first = chat.session.is_none();
                 chat.session = Some(session).filter(|s| !s.is_empty());
+                // Whether Claude got Glass's tools to see and use the screen.
+                let tools = match glass.as_deref() {
+                    Some("connected" | "pending") => "on",
+                    _ => "off",
+                };
                 if first {
-                    emit(chat, json!({"kind": "init", "model": model, "cwd": short_path(&chat.cwd), "mode": chat.mode}));
+                    emit(chat, json!({"kind": "init", "model": model, "cwd": short_path(&chat.cwd), "mode": chat.mode, "glass": tools}));
+                } else if tools == "off" {
+                    emit(chat, json!({"kind": "error", "text": GLASS_OFF}));
                 }
                 if chat.model.is_none() {
                     chat.model = model;
