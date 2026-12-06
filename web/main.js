@@ -640,7 +640,10 @@ let pressureScale = 1;
 
 // Launched from the home screen there's no browser UI to leave, so fullscreen is moot.
 const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone;
-if (standalone) document.getElementById('btn-fullscreen').classList.add('hidden');
+// Unless it's how keyboard capture is turned on (Chromium): then it stays, as Capture keyboard.
+if (standalone && !(navigator.keyboard?.lock && document.documentElement.requestFullscreen)) {
+  document.getElementById('btn-fullscreen').classList.add('hidden');
+}
 log('info', 'display mode', { standalone: !!standalone });
 
 // A page can be reported hidden while it is on screen and in use: Edge on Windows did, for
@@ -1856,15 +1859,53 @@ function toggleStats() {
   storage((s) => s.setItem(STATS_KEY, statsVisible ? '1' : '0'));
 }
 
+// Keyboard capture (fullscreen + Keyboard Lock, Chromium) is remembered on this device:
+// turned on once, the next launch asks again on the first tap (a gesture is required).
+const CAPTURE_KEY = 'glass.keyboardCapture';
+const canLock = Boolean(navigator.keyboard?.lock && document.documentElement.requestFullscreen);
+let captureWanted = canLock && storage((s) => s.getItem(CAPTURE_KEY)) === '1';
+let leavingOnPurpose = false;
+
+async function enterCapture() {
+  try {
+    await document.documentElement.requestFullscreen?.();
+    // Chromium only: lets Cmd+W, Cmd+Tab and similar shortcuts reach the remote Mac.
+    await navigator.keyboard?.lock?.();
+    return true;
+  } catch (e) {
+    log('info', 'keyboard capture not granted', { error: String(e?.message ?? e) });
+    return false;
+  }
+}
+
 async function toggleFullscreen() {
   if (document.fullscreenElement) {
+    leavingOnPurpose = true;
+    captureWanted = false;
+    storage((s) => s.setItem(CAPTURE_KEY, '0'));
     navigator.keyboard?.unlock();
-    await document.exitFullscreen();
+    await document.exitFullscreen().catch(() => {});
     return;
   }
-  await document.documentElement.requestFullscreen?.();
-  // Chromium only: lets Cmd+W and similar shortcuts reach the remote Mac.
-  await navigator.keyboard?.lock?.().catch(() => {});
+  if (await enterCapture() && canLock) {
+    captureWanted = true;
+    storage((s) => s.setItem(CAPTURE_KEY, '1'));
+  }
+}
+
+if (canLock) {
+  // Left fullscreen while on screen without asking here (held Esc): not again this visit.
+  // Left by switching apps: the next tap asks again.
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement) return;
+    if (!leavingOnPurpose && document.visibilityState === 'visible') captureWanted = false;
+    leavingOnPurpose = false;
+  });
+  screens.addEventListener('pointerdown', () => {
+    if (captureWanted && !document.fullscreenElement) {
+      enterCapture().then((ok) => { if (ok) log('info', 'keyboard capture restored on tap'); });
+    }
+  }, { capture: true });
 }
 
 // Input on a page reported hidden: keep its video going, and resume it if it was paused (on
