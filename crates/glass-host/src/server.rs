@@ -1391,6 +1391,7 @@ async fn control(
         mic_install: perms.owner && !crate::mic::supported(),
         windows: shared.video.supports_windows(),
         terminal,
+        chats: terminal && perms.owner,
         restart: true,
         record: crate::recording::supported(),
         hevc: shared.video.supports_hevc(),
@@ -1521,6 +1522,9 @@ async fn control(
     });
 
     let mut term = crate::terminal::Session::default();
+    if perms.owner && terminal {
+        crate::chats::follow(ctx.ctl_tx.clone());
+    }
     // This viewer's microphone: let go of however the session ends.
     let mut mic = crate::mic::Session::new(ctx.mic_on.clone());
     let refuse = |msg: &str| {
@@ -1947,6 +1951,17 @@ async fn control(
                 if let Err(e) = term.handle(msg, ctx.ctl_tx.clone()) {
                     refuse(&format!("{e:#}"));
                 }
+            }
+            ClientMsg::Chats(_) if guest => refuse(OWNER_ONLY),
+            ClientMsg::Chats(_) if !terminal => refuse("Agent chats are turned off on this computer by its organization."),
+            ClientMsg::Chats(msg) => {
+                // Checking a sign-in starts the agent for a moment: not on this loop.
+                let tx = ctx.ctl_tx.clone();
+                tokio::spawn(async move {
+                    if let Err(e) = crate::chats::handle(msg, &tx).await {
+                        let _ = tx.send(ServerMsg::Error { msg: format!("{e:#}") });
+                    }
+                });
             }
             ClientMsg::Record { .. } if guest => refuse(OWNER_ONLY),
             ClientMsg::Record { on } => {

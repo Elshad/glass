@@ -477,6 +477,122 @@
     }
     #terminal header button:hover { background: var(--surface-hover); }
     #terminal-screen { min-height: 0; padding: 6px 4px 4px 10px; background: #0b0c0e; -webkit-user-select: text; user-select: text; }
+    /* Chats with Claude on the host: a sheet on the right (the whole width on a phone). */
+    #chats {
+      position: fixed; z-index: 25; top: calc(var(--top) + 56px); right: var(--right); bottom: max(10px, env(safe-area-inset-bottom));
+      width: min(460px, calc(100vw - 20px)); display: grid; grid-template-rows: auto 1fr auto auto; grid-template-columns: minmax(0, 1fr);
+      border-radius: var(--radius); overflow: hidden; animation: rise 300ms var(--ease-out);
+      -webkit-user-select: text; user-select: text;
+    }
+    @media (max-width: 560px) {
+      #chats { left: 0; right: 0; bottom: 0; width: auto; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+    }
+    #chats header {
+      display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 14px; border-bottom: 1px solid var(--border);
+      font-size: 13px; color: var(--text-dim);
+    }
+    #chats-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; }
+    #chats header button {
+      padding: 5px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; cursor: pointer;
+    }
+    #chats header button:hover { background: var(--surface-hover); }
+    #chats-settings { display: grid; place-items: center; color: var(--text-dim) !important; }
+    .chats-empty { margin: 24px 4px; color: var(--text-dim); font-size: 13px; text-align: center; }
+    #chats-back { font-size: 20px !important; line-height: 1; padding: 2px 10px 4px !important; margin-left: -8px; }
+    #chats-stop { color: var(--danger) !important; }
+    #chats-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+    #chats-body h3 { margin: 8px 0 0; font-size: 12px; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; }
+    .chats-provider { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: var(--radius-sm); background: rgb(255 255 255 / 0.04); border: 1px solid var(--border); font-size: 13px; }
+    .chats-provider.ok strong::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--good); vertical-align: 1px; }
+    .chats-provider span { color: var(--text-dim); }
+    .chats-provider button { align-self: flex-start; margin-top: 4px; padding: 5px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+    .chats-provider button.link { border: 0; padding: 2px 0; color: var(--accent); }
+    .chats-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .chats-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-dim); min-width: 0; }
+    .chats-field:first-child { grid-column: 1 / -1; }
+    .chats-field input, .chats-field select, #chats .ask input {
+      min-width: 0; padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+      background: rgb(0 0 0 / 0.25); color: var(--text); font: 13px var(--font);
+    }
+    .chats-field input { font-family: var(--mono); }
+    .chats-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+    .chats-list li { display: flex; align-items: stretch; gap: 2px; }
+    .chats-list li > button:first-child {
+      flex: 1; min-width: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; padding: 8px 10px; text-align: left;
+      border: 0; border-radius: var(--radius-sm); background: rgb(255 255 255 / 0.04); color: var(--text); font: inherit; cursor: pointer;
+    }
+    .chats-list li > button:first-child:hover { background: var(--surface-hover); }
+    .chats-list .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chats-list .where { grid-column: 2; font: 11.5px var(--mono); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chats-list .state { grid-row: span 2; align-self: start; padding: 1px 7px; border-radius: 99px; font-size: 11px; background: var(--surface-active); color: var(--text-dim); }
+    .chats-list .state.working { color: var(--accent); }
+    .chats-list .state.asking { color: var(--accent-ink); background: var(--warn); }
+    .chats-list .close { width: 32px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); font-size: 18px; cursor: pointer; }
+    .chats-list .close:hover { background: var(--surface-hover); color: var(--text); }
+    #chats .msg { line-height: 1.5; overflow-wrap: anywhere; }
+    #chats .msg.user { align-self: flex-end; max-width: 85%; padding: 8px 12px; border-radius: 14px 14px 4px 14px; background: rgb(92 178 255 / 0.18); white-space: pre-wrap; }
+    #chats .msg.agent p { margin: 0 0 8px; white-space: pre-wrap; }
+    #chats .msg.agent p:last-child { margin-bottom: 0; }
+    #chats .msg.streaming { white-space: pre-wrap; }
+    #chats code { font: 12.5px var(--mono); padding: 1px 4px; border-radius: 5px; background: rgb(255 255 255 / 0.07); }
+    #chats pre { margin: 6px 0 0; padding: 8px 10px; max-height: 260px; overflow: auto; border-radius: var(--radius-sm); background: #0b0c0e; font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+    #chats pre code { padding: 0; background: none; }
+    #chats .tool { font-size: 12.5px; color: var(--text-dim); }
+    #chats .tool summary { display: flex; gap: 8px; cursor: pointer; list-style: none; padding: 2px 0; min-width: 0; }
+    #chats .tool summary::-webkit-details-marker { display: none; }
+    #chats .tool summary::before { content: '▸'; transition: transform 140ms ease; }
+    #chats .tool[open] summary::before { transform: rotate(90deg); }
+    #chats .tool .name { color: var(--text); font-weight: 600; flex: none; }
+    #chats .tool .what { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    #chats .tool.failed .name { color: var(--bad); }
+    #chats .ask { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius-sm); border: 1px solid rgb(242 193 78 / 0.5); background: rgb(242 193 78 / 0.08); }
+    #chats .ask.resolved { border-color: var(--border); background: rgb(255 255 255 / 0.03); }
+    #chats .ask p { margin: 0; color: var(--text-dim); }
+    #chats .ask .edit pre.old { color: #ffb3ab; }
+    #chats .ask .edit pre.new { color: #b6f0c4; }
+    #chats .ask fieldset { margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+    #chats .ask legend { margin-bottom: 6px; }
+    #chats .ask .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    #chats .ask .actions input { flex: 1; min-width: 140px; }
+    #chats .ask button {
+      padding: 7px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: rgb(255 255 255 / 0.06);
+      color: var(--text); font: inherit; font-weight: 550; cursor: pointer;
+    }
+    #chats .ask button.primary { border-color: transparent; background: var(--accent); color: var(--accent-ink); }
+    #chats .ask button.choice[aria-pressed="true"] { border-color: var(--accent); background: rgb(92 178 255 / 0.2); }
+    #chats .ask .verdict { color: var(--text-dim); font-size: 12.5px; }
+    .chats-note { margin: 0; font-size: 12px; color: var(--text-dim); overflow-wrap: anywhere; }
+    .chats-note.bad { color: var(--bad); }
+    #chats-compose { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; padding: 10px; border-top: 1px solid var(--border); }
+    #chats-chips { flex-basis: 100%; display: flex; gap: 6px; }
+    #chats-chips select {
+      appearance: none; -webkit-appearance: none; max-width: 50%; padding: 3px 10px; border: 1px solid var(--border); border-radius: 99px;
+      background: transparent; color: var(--text-dim); font: 12px var(--font); cursor: pointer;
+    }
+    #chats-chips select:hover { color: var(--text); background: var(--surface-hover); }
+    #chats-status { margin: 0; padding: 6px 14px; font-size: 12px; color: var(--text-dim); border-top: 1px solid var(--border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #chats-status::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--accent); vertical-align: 1px; animation: agent-breathe 1.6s ease-in-out infinite; }
+    #chats-status[data-state="asking"]::before { background: var(--warn); animation: none; }
+    #chats-steps { color: var(--text-dim) !important; font-size: 12px !important; }
+    /* Fewer steps: errors only keeps failed and running ones; replies only, just the replies. */
+    #chats-body[data-steps="errors"] .tool:not(.failed):not(.running),
+    #chats-body[data-steps="replies"] .tool:not(.failed),
+    #chats-body[data-steps="replies"] .chats-note:not(.bad),
+    #chats-body[data-steps="replies"] .msg.agent:not(.final):not(.streaming) { display: none; }
+    .chats-provider .limits { font-size: 12px; }
+    .chats-provider .limits.near { color: var(--warn); }
+    #chats-compose textarea {
+      flex: 1; min-height: 38px; max-height: 160px; resize: none; box-sizing: border-box; padding: 9px 12px;
+      border: 1px solid var(--border); border-radius: 12px; background: rgb(0 0 0 / 0.25); color: var(--text); font: 14px/1.4 var(--font);
+    }
+    #chats-compose textarea:focus { outline: none; border-color: rgb(92 178 255 / 0.6); }
+    #chats-compose button { flex: none; width: 38px; height: 38px; border: 0; border-radius: 50%; background: var(--accent); color: var(--accent-ink); cursor: pointer; display: grid; place-items: center; }
+    #chats-compose button svg { width: 18px; height: 18px; }
+    #chats-compose :disabled { opacity: 0.45; cursor: default; }
+    #btn-chats { position: relative; }
+    .chats-provider.ok strong { display: flex; align-items: center; gap: 7px; }
+    .chats-provider .logo { width: 16px; height: 16px; flex: none; }
+    #btn-chats.asking::after { content: ''; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
     }
@@ -614,6 +730,7 @@
       color: var(--text); font: inherit; cursor: pointer;
     }
     #agent-bar button:hover { background: var(--surface-hover); }
+    #agent-follow[aria-pressed="true"] { background: rgb(92 178 255 / 0.18); color: var(--accent); }
     #agent-stop { color: var(--bad) !important; }
     #agent-bar[data-state="stopped"] #agent-stop { color: var(--text) !important; }
     #agent-asks { display: grid; gap: 8px; width: min(380px, 100%); }
@@ -717,6 +834,7 @@
   </style>
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="logo-claude" viewBox="0 0 24 24"><path fill="#D97757" d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></symbol></svg>
   <div id="screens"></div>
   <textarea id="keys" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Keyboard input"></textarea>
   <div id="hud" class="glass hidden" aria-hidden="true"></div>
@@ -806,6 +924,11 @@
         <ui-toggle><button id="btn-terminal" type="button" title="Terminal" class="hidden">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>
         </button></ui-toggle>
+        <ui-toggle><button id="btn-chats" type="button" title="Coding agent" class="hidden">
+          <!-- Claude's mark, once Claude Code is found on the computer (chats.js). -->
+          <svg class="logo-claude hidden" viewBox="0 0 24 24" aria-hidden="true"><use href="#logo-claude"/></svg>
+          <svg class="logo-generic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="2.5"/></svg>
+        </button></ui-toggle>
         <ui-menu-trigger for="ports-menu"><button id="btn-ports" type="button" title="Forwarded ports" class="hidden">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>
         </button></ui-menu-trigger>
@@ -847,12 +970,35 @@
     <header><span>Terminal</span><ui-toggle><button id="terminal-full" type="button">Full screen</button></ui-toggle><ui-button><button id="terminal-end" type="button">End shell</button></ui-button><ui-button><button id="terminal-close" type="button">Hide</button></ui-button></header>
     <div id="terminal-screen"></div>
   </section>
+  <section id="chats" class="glass hidden" aria-label="Claude">
+    <header>
+      <ui-button><button id="chats-back" type="button" class="hidden" aria-label="All chats" title="All chats">‹</button></ui-button>
+      <span id="chats-title">Claude</span>
+      <ui-button id="chats-settings-wrap"><button id="chats-settings" type="button" aria-label="Settings" title="Folder, permissions and model for new chats">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+      </button></ui-button>
+      <ui-button class="hidden" id="chats-steps-wrap"><button id="chats-steps" type="button">All steps</button></ui-button>
+      <ui-button><button id="chats-stop" type="button" class="hidden">Stop</button></ui-button>
+      <ui-button><button id="chats-close" type="button">Hide</button></ui-button>
+    </header>
+    <div id="chats-body"></div>
+    <p id="chats-status" class="hidden" role="status" aria-live="polite"></p>
+    <form id="chats-compose">
+      <div id="chats-chips" class="hidden">
+        <select id="chats-chip-mode" aria-label="Permissions" title="Permissions (changes it now)"></select>
+        <select id="chats-chip-model" aria-label="Model" title="Model (changes it now)"></select>
+      </div>
+      <textarea rows="1" aria-label="Message to Claude" placeholder="What should Claude do?" enterkeyhint="send"></textarea>
+      <button type="submit" aria-label="Send" title="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+    </form>
+  </section>
   <div id="agent-dock">
   <div id="agent-bar" class="glass hidden" role="status" aria-live="polite">
     <ui-collapsible id="agent-details">
       <ui-collapsible-trigger><button id="agent-summary" type="button"><span class="dot" aria-hidden="true"></span><span id="agent-label">Agent working</span></button></ui-collapsible-trigger>
       <ui-collapsible-panel hidden><ol id="agent-recent" aria-label="Agent's recent steps"></ol></ui-collapsible-panel>
     </ui-collapsible>
+    <ui-toggle><button id="agent-follow" type="button" title="Zoom to where the agent works">Follow</button></ui-toggle>
     <ui-button><button id="agent-pause" type="button">Pause</button></ui-button>
     <ui-button><button id="agent-stop" type="button">Stop</button></ui-button>
   </div>

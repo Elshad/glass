@@ -1,6 +1,9 @@
 // An agent using this computer (glass mcp): a banner while it works, with Pause and Stop
 // for the owner and its recent steps; a marker where it points; and its questions (help,
-// or approve an action) as cards to answer.
+// or approve an action) as cards to answer. With Follow on, the view zooms to where it
+// acts (`follow`, which says how long the view takes to get there).
+
+import { onPress, setPressed } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 function button(text, className = '') {
@@ -17,7 +20,7 @@ function button(text, className = '') {
 const IDLE_MS = 30_000;
 const RECENT = 8;
 
-export function createAgent({ control, locate }) {
+export function createAgent({ control, locate, follow = () => 0, following = { get: () => false, set() {} } }) {
   const bar = $('agent-bar');
   const label = $('agent-label');
   const recentList = $('agent-recent');
@@ -25,6 +28,8 @@ export function createAgent({ control, locate }) {
   const stopButton = $('agent-stop');
   const asks = $('agent-asks');
   const marker = $('agent-marker');
+  const followButton = $('agent-follow');
+  let markerTimer;
   let status = { paused: false, stopped: false };
   let owner = false;
   let lastAction = 0;
@@ -42,6 +47,7 @@ export function createAgent({ control, locate }) {
       : status.paused
         ? 'Agent paused'
         : last ? `${last.agent ?? 'Agent'} · ${last.kind} ${last.detail}` : 'Agent working';
+    setPressed(followButton, following.get());
     pauseButton.textContent = status.paused ? 'Resume' : 'Pause';
     pauseButton.classList.toggle('hidden', !owner || status.stopped);
     stopButton.textContent = status.stopped ? 'Allow again' : 'Stop';
@@ -57,6 +63,10 @@ export function createAgent({ control, locate }) {
     if (working) idleTimer = setTimeout(render, IDLE_MS - (Date.now() - lastAction) + 50);
   }
 
+  onPress(followButton, (on) => {
+    following.set(on);
+    render();
+  });
   pauseButton.addEventListener('click', () => control({ t: 'agent', op: status.paused ? 'resume' : 'pause' }));
   stopButton.addEventListener('click', () => control({ t: 'agent', op: status.stopped ? 'allow' : 'stop' }));
 
@@ -154,7 +164,14 @@ export function createAgent({ control, locate }) {
           lastAction = Date.now();
           recent.unshift({ agent: msg.agent, kind: msg.kind, detail: msg.detail });
           recent.length = Math.min(recent.length, RECENT);
-          if (msg.display != null && msg.x != null) showMarker(msg.display, msg.x, msg.y);
+          {
+            // Steps without a place (typing, keys) keep the view where it is, for longer.
+            const moving = follow(msg.display, msg.x, msg.y);
+            clearTimeout(markerTimer);
+            if (msg.display != null && msg.x != null) {
+              markerTimer = setTimeout(() => showMarker(msg.display, msg.x, msg.y), moving);
+            }
+          }
           break;
         case 'agentAsk':
           addAsk(msg);
