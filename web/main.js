@@ -24,6 +24,7 @@ import { createEdges } from './edges.js';
 import { createFiles } from './files.js';
 import { createCursor } from './cursor.js';
 import { createKeyBar } from './keybar.js';
+import { createViewerKeys } from './viewer-keys.js';
 
 // Shortcuts iPadOS keeps for itself (no web page or app can capture them), sent as one tap.
 const CMD = K.MetaLeft;
@@ -326,6 +327,11 @@ let statsVisible = storage((s) => s.getItem(STATS_KEY)) === '1';
 hud.classList.toggle('hidden', !statsVisible);
 let tokenTried = Boolean(token);
 let restarting; // 'Glass' or 'computer' after a restart request, until it's back
+// Glass's own shortcuts, rebindable on this device.
+const viewerKeys = createViewerKeys({
+  get: () => storage((s) => s.getItem('glass.viewerKeys')),
+  set: (v) => storage((s) => s.setItem('glass.viewerKeys', v)),
+});
 // Above the input layer: in draw mode it takes the pointer, so nothing reaches the host.
 const annotator = createAnnotator({ screens, send: control });
 const input = attachInput({
@@ -336,7 +342,8 @@ const input = attachInput({
   nextClipboard,
   onMacCopy: (clip) => copyRich(clip),
   onPaste: (clip) => sendClip(clip, true),
-  onLocalShortcut: (code) => (code === 'KeyF' ? toggleFullscreen() : toggleStats()),
+  localShortcut: (e) => viewerKeys.match(e),
+  onLocalShortcut: (action) => (action === 'fullscreen' ? toggleFullscreen() : toggleStats()),
   swapCmdOption: storage((s) => s.getItem(SWAP_KEY)) === '1',
   ctrlAsCmd,
   pcKeyboard,
@@ -438,6 +445,7 @@ const ui = createUI({
   fitSizes: () => fitSizes(),
   deviceName: () => deviceLabel().replace(/^.* on /, ''),
   onKeyboard: () => input.focusKeys(),
+  viewerKeys,
   autoKeyboard: keyBar && { available: () => keyBar.available, on: () => keyBar.auto, set: (on) => keyBar.setAuto(on) },
   onUploadFiles: uploadFiles,
   onRequestFiles: () => {

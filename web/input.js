@@ -40,10 +40,11 @@ const SHIFT_KEYCODES = [MAC_KEYCODES.ShiftLeft, MAC_KEYCODES.ShiftRight];
  * @param nextClipboard () => Promise<{ text, html?, image }>, the next Mac clipboard
  * @param onMacCopy   (clip) => void, after ⌘C/⌘X: put its rich text or image here too
  * @param onPaste     ({ text, html?, image? }) => void, this device's clipboard, to paste on the Mac
- * @param onLocalShortcut (code) => void, for Ctrl+Shift+<key> shortcuts handled locally
+ * @param localShortcut (keydown) => action | undefined, Glass's own shortcuts (viewer-keys.js)
+ * @param onLocalShortcut (action) => void, runs one
  */
 export function attachInput({
-  screens, keySink, send: sendNow, control, nextClipboard, onMacCopy = () => {}, onPaste, onLocalShortcut, swapCmdOption = false,
+  screens, keySink, send: sendNow, control, nextClipboard, onMacCopy = () => {}, onPaste, localShortcut = () => undefined, onLocalShortcut, swapCmdOption = false,
   ctrlAsCmd = true, pcKeyboard = false, macViewer = /Macintosh|Mac OS X/.test(navigator.userAgent), onZoom, onResize = () => {},
 }) {
   // With iPadOS set to turn the physical ⌘ key into ⌥ (so it can't claim ⌘Tab etc.),
@@ -721,9 +722,10 @@ export function attachInput({
       keySink.focus({ preventScroll: true });
       focusedForPaste = document.activeElement === keySink;
     }
-    if (e.ctrlKey && e.shiftKey && !e.metaKey && !e.altKey && ['KeyF', 'KeyH'].includes(e.code)) {
+    const local = localShortcut(e);
+    if (local) {
       e.preventDefault();
-      onLocalShortcut(e.code);
+      onLocalShortcut(local);
       return;
     }
     // An IME is composing (229: the key that starts it): the result comes as compositionend.

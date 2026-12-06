@@ -106,3 +106,43 @@ test('keyboard capture, once turned on, is asked for again on the first tap afte
     await host.stop();
   }
 });
+
+test('Glass shortcuts can be turned off, so the computer gets the keys', async ({ page }) => {
+  const host = await new Host().start();
+  try {
+    await page.goto(host.url());
+    await expectVideo(page);
+    const keyF = 0x03;
+    await host.clearInput();
+    await page.keyboard.press('Control+Shift+KeyF');
+    await page.waitForTimeout(300);
+    expect((await host.input('keydown')).events.some((e) => e.keycode === keyF)).toBe(false);
+    // Off on this device: Ctrl+Shift+F goes to the computer (Find in Files, say).
+    await page.evaluate(() => localStorage.setItem('glass.viewerKeys', JSON.stringify({ fullscreen: null })));
+    await page.reload();
+    await expectVideo(page);
+    await host.clearInput();
+    await page.keyboard.press('Control+Shift+KeyF');
+    await expect.poll(async () => (await host.input('keydown')).events.some((e) => e.keycode === keyF)).toBe(true);
+    await expect(page.locator('#btn-fullscreen')).toHaveAttribute('title', 'Fullscreen');
+  } finally {
+    await host.stop();
+  }
+});
+
+test('a Glass shortcut is rebound from the … menu', async ({ page }) => {
+  const host = await new Host().start();
+  try {
+    await page.goto(host.url());
+    await expectVideo(page);
+    await toolbarClick(page, 'btn-more');
+    await page.locator('#more-panel [role^="menuitem"]', { hasText: 'Glass shortcuts' }).click();
+    await page.locator('[role^="menuitem"]', { hasText: 'Fullscreen' }).click();
+    await expect(page.locator('[role^="menuitem"]', { hasText: 'Press keys' })).toBeVisible();
+    await page.keyboard.press('Control+Alt+KeyG');
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('glass.viewerKeys')))).toEqual({ fullscreen: ['ControlLeft', 'AltLeft', 'KeyG'] });
+    await expect(page.locator('#btn-fullscreen')).toHaveAttribute('title', 'Fullscreen (⌃⌥G)');
+  } finally {
+    await host.stop();
+  }
+});
