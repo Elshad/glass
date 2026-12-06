@@ -416,7 +416,8 @@ export function createChats({ control, toast = () => {}, openTerminal = () => {}
         break;
       case 'init': {
         const mode = MODES.find(([v]) => v === e.mode)?.[1];
-        body.append(el('p', 'chats-note', ['Claude Code', e.model, e.cwd, mode].filter(Boolean).join(' · ')));
+        body.append(el('p', 'chats-note', ['Claude Code', e.model, e.cwd, mode, e.glass === 'on' && 'can use this computer'].filter(Boolean).join(' · ')));
+        if (e.glass === 'off') body.append(el('p', 'chats-note bad', 'Glass’s tools didn’t start, so Claude can’t see or use this computer’s screen in this chat.'));
         break;
       }
       case 'note':
