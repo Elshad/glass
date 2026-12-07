@@ -46,8 +46,8 @@
 }
   </script>
   <style>
-    .os-page { display: grid; gap: clamp(36px, 5vw, 56px); padding: clamp(40px, 7vw, 88px) 0 clamp(48px, 8vw, 96px); }
-    .os-page > section { max-width: 760px; }
+    .os-page { display: grid; gap: clamp(36px, 5vw, 56px); padding: clamp(40px, 7vw, 88px) 0 clamp(16px, 3vw, 32px); }
+    .os-page > section { max-width: 760px; padding-top: 0; }
     .os-page .crumbs { color: var(--text-faint); font-size: 14px; margin-bottom: 14px; }
     .os-page .crumbs a { color: inherit; }
     .os-page h1 { margin: 0; font-size: clamp(36px, 5.2vw, 60px); line-height: 1.02; }
@@ -61,13 +61,13 @@
     .os-page figure img { display: block; width: 100%; height: auto; border-radius: 18px; border: 1px solid var(--line); }
     .os-page figcaption { margin-top: 10px; color: var(--text-faint); font-size: 14px; }
     .os-page h2 { margin: 0 0 16px; font-size: clamp(24px, 2.6vw, 30px); }
-    .os-page ol.steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 20px; counter-reset: step; }
-    .os-page ol.steps li { display: grid; grid-template-columns: 34px 1fr; gap: 14px; align-items: start; counter-increment: step; }
-    .os-page ol.steps li::before { content: counter(step); display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: rgb(255 255 255 / 0.07); font-weight: 650; }
-    .os-page ol.steps strong { display: block; font-size: 18px; margin-bottom: 4px; }
-    .os-page ol.steps span, .os-page .notes li, .os-page .faq p { color: var(--text-dim); }
+    .os-page ol.setup-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 20px; counter-reset: step; }
+    .os-page ol.setup-steps li { display: grid; grid-template-columns: 34px 1fr; gap: 14px; align-items: start; counter-increment: step; }
+    .os-page ol.setup-steps li::before { content: counter(step); display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: rgb(255 255 255 / 0.07); font-weight: 650; }
+    .os-page ol.setup-steps strong { display: block; font-size: 18px; margin-bottom: 4px; }
+    .os-page ol.setup-steps span, .os-page .notes li, .os-page .faq p { color: var(--text-dim); }
     .os-page .highlights { max-width: 1100px; }
-    .os-page .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+    .os-page .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
     .os-page .grid li { padding: 20px 22px; border-radius: 18px; border: 1px solid var(--line); background: rgb(255 255 255 / 0.03); }
     .os-page .grid strong { display: block; font: 650 17px var(--display); margin-bottom: 6px; }
     .os-page .grid span { color: var(--text-dim); font-size: 15px; }
@@ -105,7 +105,7 @@
 
     <section>
       <h2>Set up in a few minutes</h2>
-      <ol class="steps">
+      <ol class="setup-steps">
 {{os_setup}}
       </ol>
     </section>
