@@ -4,6 +4,8 @@ What changed in each release of Glass. `glass update` (or the Glass app) install
 
 ## Unreleased
 
+- Linux (X11): typing from a viewer now types any character (ə, ş, Cyrillic, emoji, ...), not only US keyboard keys: characters the keymap lacks go on a spare keycode for the moment, as `xdotool type` does.
+
 - **Linux on X11 rests while nobody is watching.** The X11 capturer (XFCE, i3, xrdp sessions) kept grabbing and encoding every screen change with no viewer, which could hold a CPU core busy. It now pauses like the Wayland share does: no grabs until a viewer, a recording, a preview or an agent needs pictures, then a full new picture within 100 ms.
 
 ## 0.19.0
