@@ -1,6 +1,7 @@
 name: Release
 
 # Push a tag like v0.2.0 (matching Cargo.toml) to build, sign and publish a release.
+# scripts/release.sh does it all: tags, waits for this run, then deploys glassdesk.dev with wrangler.
 # Run it by hand (Actions › Release › Run workflow) to check the build and signing without
 # publishing anything.
 on:
@@ -256,7 +257,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     env:
-      # Optional: without these the site is deployed by hand (cd site && npm run deploy).
+      # Optional: without these scripts/release.sh deploys the site with wrangler once this run ends.
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
