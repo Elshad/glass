@@ -1,10 +1,10 @@
 # Glass
 
-> Glass is a free, open-source, low-latency remote desktop for macOS and Linux. Install it on the computer you want to control, then see and control it from a browser on an iPad, iPhone, or another computer. Typical latency is 15–30 ms from screen capture to display, over Tailscale or from anywhere through a one-time link (direct WebRTC, end-to-end encrypted). Nothing to install on the viewing device.
+> Glass is a free, open-source, low-latency remote desktop for macOS, Windows and Linux. Install it on the computer you want to control, then see and control it from a browser on an iPad, iPhone, or another computer. Typical latency is 15–30 ms from screen capture to display, over Tailscale or from anywhere through a one-time link (direct WebRTC, end-to-end encrypted). Nothing to install on the viewing device.
 
 - Website: https://glassdesk.dev
 - Install (on the computer to be controlled): `curl -fsSL glassdesk.dev | sh`
-- Hosts: macOS 13+ (Apple Silicon and Intel), and Linux (x86_64 or ARM64) on Wayland or X11 with glibc 2.39+ (beta; built for Hyprland/Omarchy, should work on GNOME and KDE, and on X11 sessions such as XFCE, i3 and xrdp; e.g. Arch, Fedora 40+, Ubuntu 24.04+).
+- Hosts: macOS 13+ (Apple Silicon and Intel), and Linux (x86_64 or ARM64) on Wayland or X11 with glibc 2.39+ (beta; built for Hyprland/Omarchy, should work on GNOME and KDE, and on X11 sessions such as XFCE, i3 and xrdp; e.g. Arch, Fedora 40+, Ubuntu 24.04+), and Windows 10 or 11, x64 or Arm (beta; `irm glassdesk.dev/install.ps1 | iex` in PowerShell).
 - Viewers: any modern browser with WebTransport and WebCodecs: Safari 26.4+ (iPad, iPhone, Mac), Chrome, Chromium, Edge and Firefox, on any OS including Linux.
 - Price: free and open source (MIT): https://github.com/Ntarasiuk/glass
 
@@ -645,7 +645,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 ## Requirements
 
-- Host: macOS 13 Ventura or newer (Apple Silicon or Intel), or Linux (x86_64 or ARM64) with PipeWire and either a Wayland compositor that supports the ScreenCast portal or an X11 session with XTEST.
+- Host: macOS 13 Ventura or newer (Apple Silicon or Intel), or Linux (x86_64 or ARM64) with PipeWire and either a Wayland compositor that supports the ScreenCast portal or an X11 session with XTEST, or Windows 10 or 11 (x64 or Arm, beta).
 - Viewer: a browser with WebTransport and WebCodecs, such as Safari 26.4+ on iPadOS/iOS/macOS, or current Chrome, Edge, or Firefox.
 - Remote access: Tailscale on both devices with HTTPS Certificates enabled for the tailnet (free plan works).
 
