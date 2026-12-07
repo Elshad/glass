@@ -351,9 +351,11 @@
     }
 
     #toasts {
-      position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%);
-      display: flex; flex-direction: column; gap: 8px; align-items: center; width: min(440px, calc(100vw - 32px));
+      /* ui-sdk's align="center" already translates -50%; a transform here would double it. */
+      position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); translate: -50% 0;
+      width: min(440px, calc(100vw - 32px));
     }
+    #toasts > [data-slot="toast-list"] { display: flex; flex-direction: column; gap: 8px; width: 100%; }
     .toast {
       display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box;
       padding: 10px 8px 10px 14px; border-radius: var(--radius);
