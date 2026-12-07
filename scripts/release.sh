@@ -1,0 +1,49 @@
+#!/bin/sh
+# Ships the version in Cargo.toml: tags it, waits for the Release workflow to publish it on
+# GitHub, then deploys glassdesk.dev with wrangler (your own `wrangler login`) so the
+# installer, downloads and in-app updates serve it. Run from main once the release PR merged.
+#   scripts/release.sh            tag, wait, deploy
+#   scripts/release.sh deploy     just the deploy (the GitHub release already exists)
+set -eu
+cd "$(dirname "$0")/.."
+
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+tag="v$version"
+repo=Ntarasiuk/glass
+
+if [ "${1:-}" != deploy ]; then
+  git fetch -q origin main --tags
+  test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" || { echo "Check out an up-to-date main first."; exit 1; }
+  grep -qx "## $version" CHANGELOG.md || { echo "CHANGELOG.md has no '## $version' entry."; exit 1; }
+  if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+    git tag "$tag"
+    git push -q origin "$tag"
+    echo "Tagged $tag."
+  fi
+  # The run for this tag, once GitHub has started it.
+  run=
+  for _ in $(seq 60); do
+    run=$(gh run list -R "$repo" -w Release -b "$tag" -L 1 --json databaseId -q '.[0].databaseId')
+    [ -n "$run" ] && break
+    sleep 5
+  done
+  [ -n "$run" ] || { echo "No Release run started for $tag."; exit 1; }
+  gh run watch "$run" -R "$repo" --exit-status --interval 30
+fi
+
+gh release view "$tag" -R "$repo" >/dev/null || { echo "No GitHub release $tag yet."; exit 1; }
+
+# Deploy from a clean copy of the tag; the build fetches the release files into its ../dist.
+tree=$(mktemp -d)/glass
+git worktree add -q --detach "$tree" "$tag"
+trap 'git worktree remove --force "$tree"' EXIT
+(cd "$tree/site" && npm ci --no-audit --no-fund && npm run deploy)
+
+# Live: the update check and the installer must see the new version.
+for _ in $(seq 12); do
+  live=$(curl -fsS "https://glassdesk.dev/version.json?$(date +%s)" | sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p')
+  [ "$live" = "$version" ] && { echo "glassdesk.dev serves $version."; exit 0; }
+  sleep 5
+done
+echo "glassdesk.dev still serves ${live:-nothing} (expected $version)."
+exit 1
