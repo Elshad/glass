@@ -1,16 +1,19 @@
 //! `glass setup`: an interactive walkthrough from fresh install to a working connection.
+//! It asks one question (set this computer up, or get help from someone now), then does the
+//! rest by itself: Tailscale when it's ready (optional, never a stop), the background
+//! service, the permissions, and a QR code for your iPad.
 
 use std::io;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use cliclack::{confirm, intro, log, note, outro, spinner};
+use cliclack::{intro, log, note, outro, spinner};
 use console::style;
 
 use crate::status::{self, Status};
 use crate::{access, agent, platform, tailscale};
 
-use platform::setup::{TAILSCALE_INSTALL, TAILSCALE_SIGN_IN, TAILSCALE_START};
+use platform::setup::{TAILSCALE_SIGN_IN, TAILSCALE_START};
 const TAILSCALE_DNS_ADMIN: &str = "https://login.tailscale.com/admin/dns";
 const START_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long a device let in by setup's link keeps access: a week, as it's the owner's iPad.
@@ -18,8 +21,20 @@ const ANYWHERE_GRANT: Duration = Duration::from_secs(7 * 24 * 3600);
 
 pub async fn run() -> Result<()> {
     intro(style(" glass ").black().on_cyan())?;
-    log::remark("Remote control for this computer from any browser, with very low latency.")?;
+    log::remark("Your computer, from your iPad or any browser.")?;
 
+    let help = cliclack::select("What would you like to do?")
+        .item(false, "Set up this computer", "use it from your other devices")
+        .item(true, "Get help from someone now", "nothing is installed; it ends when you stop it")
+        .interact()?;
+    if help {
+        outro("Starting Get Help…")?;
+        let exe = std::env::current_exe()?;
+        std::process::Command::new(exe).arg("support").status()?;
+        return Ok(());
+    }
+
+    crate::settings::first_setup_defaults();
     let tailnet = tailscale_step().await?;
     platform::setup::prepare().await?;
     if tailnet.is_some() {
@@ -31,77 +46,40 @@ pub async fn run() -> Result<()> {
     finish(tailnet)
 }
 
-/// Returns this Mac's tailnet name when remote access is set up.
+/// Tailscale, optional: when it's ready, Glass uses it (a certificate for HTTPS); when it
+/// isn't, setup says so in a line and carries on, and the QR code is a link instead.
+/// Returns this computer's tailnet name when it's used.
 async fn tailscale_step() -> Result<Option<String>> {
-    log::step("Remote access with Tailscale")?;
-    loop {
-        match tailscale::probe().await {
-            tailscale::Probe::Missing => {
-                log::warning(format!(
-                    "Tailscale isn't installed. It's free, gives your devices a private link and browsers HTTPS.\n\
-                     {TAILSCALE_INSTALL}\n\
-                     Have a VPN into this network already? Skip this: the Glass app connects over it."
-                ))?;
-                if !ask_retry(
-                    "Installed it?",
-                    "Skip (I use a VPN into this network, or one-time links)",
-                )? {
-                    return Ok(None);
-                }
+    let later = format!("Not needed: your link works from any network. To use Tailscale later, run {} again.", style("glass setup").bold());
+    match tailscale::probe().await {
+        tailscale::Probe::Ready { name } => {
+            let sp = spinner();
+            sp.start(format!("Using Tailscale ({name})"));
+            let certs = crate::config_dir().join("certs");
+            let mut cert = tailscale::ensure_cert(&certs).await.is_some();
+            // On Linux, non-root users need to be Tailscale "operators" to fetch certificates.
+            if !cert && platform::setup::try_tailscale_operator() {
+                cert = tailscale::ensure_cert(&certs).await.is_some();
             }
-            tailscale::Probe::NotRunning => {
-                log::warning(TAILSCALE_START)?;
-                if !ask_retry("Started it?", "Skip remote access for now")? {
-                    return Ok(None);
-                }
+            if cert {
+                sp.stop(format!("Tailscale ready: {}", style(&name).cyan()));
+                return Ok(Some(name));
             }
-            tailscale::Probe::LoggedOut => {
-                log::warning(TAILSCALE_SIGN_IN)?;
-                if !ask_retry("Signed in?", "Skip remote access for now")? {
-                    return Ok(None);
-                }
-            }
-            tailscale::Probe::NoHttps { name } => {
-                log::warning(format!(
-                    "Browsers need HTTPS for Glass. Turn on {} for your tailnet\n\
-                     (one switch at the bottom of {TAILSCALE_DNS_ADMIN}), so {name} can get a certificate.",
-                    style("HTTPS Certificates").bold()
-                ))?;
-                platform::setup::open_url(TAILSCALE_DNS_ADMIN);
-                if !ask_retry("Turned it on?", "Skip remote access for now")? {
-                    return Ok(None);
-                }
-            }
-            tailscale::Probe::Ready { name } => {
-                let sp = spinner();
-                sp.start(format!("Getting a certificate for {name}"));
-                match tailscale::ensure_cert(&crate::config_dir().join("certs")).await {
-                    Some(_) => {
-                        sp.stop(format!("Tailscale ready: {}", style(&name).cyan()));
-                        return Ok(Some(name));
-                    }
-                    None => {
-                        sp.error("Couldn't get a certificate from Tailscale");
-                        // On Linux, non-root users need to be Tailscale "operators" to fetch certs.
-                        #[cfg(target_os = "linux")]
-                        if confirm("Allow your user to manage Tailscale certificates? (runs `sudo tailscale set --operator=$USER`)")
-                            .initial_value(true)
-                            .interact()?
-                        {
-                            let user = std::env::var("USER").unwrap_or_default();
-                            let _ = std::process::Command::new("sudo")
-                                .args(["tailscale", "set", &format!("--operator={user}")])
-                                .status();
-                            continue;
-                        }
-                        if !ask_retry("Try again?", "Skip remote access for now")? {
-                            return Ok(None);
-                        }
-                    }
-                }
-            }
+            sp.error("Couldn't get a certificate from Tailscale, so it's skipped");
+            #[cfg(target_os = "linux")]
+            log::remark("To use it, allow your user to fetch certificates: sudo tailscale set --operator=$USER")?;
+            log::remark(later)?;
+        }
+        tailscale::Probe::Missing => {}
+        tailscale::Probe::NotRunning => log::remark(format!("Skipping Tailscale. {TAILSCALE_START}\n{later}"))?,
+        tailscale::Probe::LoggedOut => log::remark(format!("Skipping Tailscale. {TAILSCALE_SIGN_IN}\n{later}"))?,
+        tailscale::Probe::NoHttps { .. } => {
+            log::remark(format!(
+                "Tailscale is skipped: it needs HTTPS Certificates on (at the bottom of {TAILSCALE_DNS_ADMIN}). {later}"
+            ))?;
         }
     }
+    Ok(None)
 }
 
 fn service_step() -> Result<()> {
@@ -113,17 +91,10 @@ fn service_step() -> Result<()> {
         log::success("Glass runs in the background and starts when anyone signs in (installed for everyone)")?;
         return Ok(());
     }
-    let at_login = confirm("Start Glass automatically when you log in?")
-        .initial_value(true)
-        .interact()?;
     let sp = spinner();
-    sp.start("Installing the Glass service");
-    agent::install(at_login)?;
-    sp.stop(if at_login {
-        "Glass runs in the background and starts at login"
-    } else {
-        "Glass is running in the background"
-    });
+    sp.start("Turning on Glass");
+    agent::install(true)?;
+    sp.stop("Glass runs in the background and starts when you log in");
     Ok(())
 }
 
@@ -192,41 +163,37 @@ fn finish(tailnet: Option<String>) -> Result<()> {
         }
         // No tailnet: a one-time link still connects any browser, directly over WebRTC.
         None => {
-            log::step("Connect from anywhere")?;
-            let make = confirm(
-                "Make a link for your iPad? It works from any network, end-to-end encrypted, with no open ports.",
-            )
-            .initial_value(true)
-            .interact()?;
-            let link = if make {
-                let base = status::read().and_then(|s| s.url).unwrap_or_default();
-                Some(crate::make_link(&base, ANYWHERE_GRANT, true, crate::access::Scope::default())?)
-            } else {
-                None
+            // Made without asking: it's what connects the iPad (and turns on remote access).
+            let base = status::read().and_then(|s| s.url).unwrap_or_default();
+            let link = match crate::make_link(&base, ANYWHERE_GRANT, true, crate::access::Scope::default()) {
+                Ok(made) => Some(made),
+                Err(e) => {
+                    log::warning(format!("Couldn't make a link: {e:#}"))?;
+                    None
+                }
             };
             match link {
                 Some((url, link)) => note(
                     "Connect from your iPad",
                     format!(
                         "{qr}\n\
-                         Scan this, or open the link on the iPad:\n{url}\n\n\
-                         Works on one device, within {ttl}, and gives that device {grant}.\n\
+                         Point the iPad's camera here, or open the link on it:\n{url}\n\n\
+                         Works from any network, on one device, within {ttl}, and gives that device {grant}.\n\
                          Make another any time: {again}",
                         qr = qr(&url),
                         url = style(&url).cyan().underlined(),
                         ttl = access::describe(access::LINK_TTL),
                         grant = access::describe(link.grant),
-                        again = style("glass link --anywhere").bold(),
+                        again = style("glass link").bold(),
                     ),
                 )?,
                 None => note(
                     "Use Glass on this computer",
                     format!(
                         "Open {} to try it here.\n\
-                         To connect another device later, run {}, or set up Tailscale and run {} again.",
+                         To connect another device later, run {}.",
                         style("http://localhost:8080/").cyan(),
-                        style("glass link --anywhere").bold(),
-                        style("glass setup").bold(),
+                        style("glass link").bold(),
                     ),
                 )?,
             }
@@ -338,17 +305,8 @@ pub async fn run_unattended(json: bool) -> Result<()> {
             });
             None
         }
-        tailscale::Probe::Missing => {
-            needs.push(Need {
-                step: "tailscale-install",
-                action: format!(
-                    "{} Or skip Tailscale: `glass link --anywhere` makes a link that connects from any network.",
-                    TAILSCALE_INSTALL.replace('\n', " ")
-                ),
-                on_screen: false,
-            });
-            None
-        }
+        // Optional: `glass link` connects from any network without it.
+        tailscale::Probe::Missing => None,
     };
 
     needs.extend(platform::setup::prepare_unattended());

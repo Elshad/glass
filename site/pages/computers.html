@@ -303,7 +303,7 @@
       const list = remotes();
       $('browser').classList.toggle('hidden', !list.length && Boolean(account));
       if (!list.length) {
-        say('browser-note', 'Computers you open with a link from `glass link --anywhere` show up here.');
+        say('browser-note', 'Computers you open with a link from `glass link` show up here.');
         $('browser-list').replaceChildren();
         return;
       }

@@ -157,6 +157,21 @@ pub fn path() -> PathBuf {
     crate::config_dir().join("settings.json")
 }
 
+/// A first setup, on a computer with no settings yet: ask before guests connect, so a link
+/// that gets passed on still needs a yes from the person at the computer. Not for unattended
+/// setups (a headless machine has nobody to say yes).
+pub fn first_setup_defaults() {
+    if path().exists() {
+        return;
+    }
+    let mut s = load();
+    if s.set("ask-guests", "on").is_ok()
+        && let Err(e) = save(&s)
+    {
+        tracing::warn!("setup: can't save the default settings: {e:#}");
+    }
+}
+
 /// The settings in force: the owner's, with any policies (`policy`) over them.
 pub fn load() -> Settings {
     with_policy(load_file(), &crate::policy::load())

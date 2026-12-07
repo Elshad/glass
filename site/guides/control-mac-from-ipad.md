@@ -61,7 +61,7 @@ What you get on the iPad:
 - Clipboard and files in both directions.
 - Optionally, the iPad as a second display, like Sidecar, from anywhere.
 
-You can also reach the Mac without Tailscale with a one-time link (`glass link --anywhere`), which connects over WebRTC, end-to-end encrypted, with no ports opened. See the [documentation](/docs#connecting).
+You can also reach the Mac without Tailscale with a one-time link (`glass link`), which connects over WebRTC, end-to-end encrypted, with no ports opened. See the [documentation](/docs#connecting).
 
 **Glass's limits:**
 - The Mac needs macOS 13 or later.

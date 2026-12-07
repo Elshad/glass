@@ -253,19 +253,9 @@ pub fn prepare_unattended() -> Vec<crate::setup::Need> {
     needs
 }
 
-pub const TAILSCALE_INSTALL: &str = "Install Tailscale: curl -fsSL https://tailscale.com/install.sh | sh\n\
-     then sign in with: sudo tailscale up. Install it on your other devices too.";
 pub const TAILSCALE_START: &str = "Tailscale is installed but its service isn't running. Start it with:\n  sudo systemctl enable --now tailscaled";
 pub const TAILSCALE_SIGN_IN: &str =
     "Tailscale isn't signed in. Run: sudo tailscale up (it prints a link to log in).";
-
-pub fn open_url(url: &str) {
-    let _ = Command::new("xdg-open")
-        .arg(url)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
-}
 
 /// Where to allow screen capture, for messages.
 pub fn screen_settings() -> String {

@@ -32,7 +32,7 @@
 curl -fsSL glassdesk.dev | sh
 ```
 
-Run that on the computer you want to control. A guided setup connects [Tailscale](https://tailscale.com), installs the background service, checks each permission, then shows a QR code. Scan it with your iPad and you're in. About two minutes, start to finish.
+Run that on the computer you want to control. The Glass app opens and asks one question: set this computer up, or get help from someone right now (nothing installed). Setting up turns Glass on, checks each permission, then shows a QR code. Scan it with your iPad and you're in. [Tailscale](https://tailscale.com) is optional: Glass uses it when it's there, and the QR code is a link that works from any network when it isn't.
 
 ## Why Glass
 
@@ -75,7 +75,7 @@ And the viewer is just a web page. No app to install, no account to create.
 - **Links that work once.** Let a phone or a friend's laptop in without sharing a password. Each device gets its own pass; `glass link --revoke` cuts them all off.
 - **Links with limits.** `--view-only`, `--no-files`, `--no-clipboard`, `--for 1h`, `--ask` (the person at the computer allows each connection) and `--passkey` (Face ID, Touch ID or a security key every time).
 - **Chat, drawing and a privacy screen.** Message everyone connected (the conversation is in the Mac app too), draw on the screen, and blank the computer's own screen while you work.
-- **From anywhere.** `glass link --anywhere` connects any browser straight to your computer over WebRTC: end-to-end encrypted, no ports opened, no Tailscale needed on the viewer.
+- **From anywhere.** `glass link` connects any browser straight to your computer over WebRTC: end-to-end encrypted, no ports opened, no Tailscale needed on the viewer.
 - **Your computers, at one address.** Sign in at glassdesk.dev/computers with a passkey (no email, no password) to see which of your computers are online and open any of them from any device. `glass account add` puts a computer there and pins your passkey on it, so the Glass app on your other computers opens it with a passkey confirmation instead of the access token. The website itself can't let anyone in: the computer checks the passkey.
 
 ### AI agents
@@ -125,11 +125,11 @@ Run it again any time to update. Prefer to read it first? [install.sh](site/publ
 
 ```sh
 glass app                # the Glass app (macOS): setup, connections, links, agents, settings
-glass setup              # guided setup: Tailscale, background service, permissions, QR code
+glass setup              # guided setup: set up or get help; service, permissions, QR code (Tailscale if ready)
 glass status             # running? capturing? permissions? remote ready? connect URL
 glass restart            # restart the background service
-glass link               # one-time link + QR code for another device
-glass link --anywhere    # the same, from any network (WebRTC, end-to-end encrypted)
+glass link               # one-time link + QR code, works from any network (WebRTC, end-to-end encrypted)
+glass link --tailnet     # the same, only for devices on your tailnet
 glass link --view-only --no-files --for 1h   # limited access
 glass link --ask --passkey                   # asks you first; needs a passkey every time
 glass link --list        # devices let in by links (with ids)
@@ -219,7 +219,7 @@ Found a security issue? Please open a [private security advisory](https://github
 
 **Is it free?** Yes, and MIT licensed.
 
-**Do I need an app on the iPad?** No, just Safari. Tailscale is optional when you use `glass link --anywhere`.
+**Do I need an app on the iPad?** No, just Safari. Tailscale is optional: `glass link` works from any network.
 
 **Can Windows be the host?** Yes, in beta: Windows 10 or 11, x64 or Arm. In PowerShell, `irm glassdesk.dev/install.ps1 | iex`. See [Windows host](https://glassdesk.dev/docs#windows-host-beta).
 

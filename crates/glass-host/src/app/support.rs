@@ -108,7 +108,8 @@ impl SupportView {
 
     fn code_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let copy = self.code.clone().unwrap_or_else(|| self.url.clone());
+        let code = self.code.clone();
+        let link = self.url.clone();
         v_flex()
             .items_center()
             .gap_3()
@@ -136,9 +137,17 @@ impl SupportView {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(Button::new("copy").small().ghost().icon(I::Copy).label("Copy").on_click(move |_, window, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                        super::toast(window, cx, Ok("Copied.".into()));
+                    // Reading it out, or sending it: the code, and the link it stands for (to text
+                    // or email; it opens the same session, and they still need your OK).
+                    .when_some(code, |d, code| {
+                        d.child(Button::new("copy-code").small().ghost().icon(I::Copy).label("Copy code").on_click(move |_, window, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
+                            super::toast(window, cx, Ok("Code copied.".into()));
+                        }))
+                    })
+                    .child(Button::new("copy-link").small().ghost().icon(I::Link).label("Copy link").on_click(move |_, window, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
+                        super::toast(window, cx, Ok("Link copied. Paste it in a text or email to the person helping you.".into()));
                     }))
                     .child(Button::new("new-code").small().ghost().icon(I::RefreshCw).label("New code").on_click(cx.listener(|this, _, window, cx| {
                         let s = this.session.clone();
@@ -271,7 +280,7 @@ impl Render for SupportView {
                                         "Get help with this computer"
                                     }))
                                     .child(div().text_sm().text_color(theme.muted_foreground).child(format!(
-                                        "Read the code to the person helping you. They type it at {}/help.",
+                                        "Read the code to the person helping you (they type it at {}/help), or send them the link.",
                                         self.host
                                     ))),
                             ),

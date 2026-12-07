@@ -610,12 +610,23 @@ pub enum Page {
 impl Page {
     const ALL: [Page; 8] =
         [Page::Home, Page::Sessions, Page::Links, Page::Machines, Page::History, Page::Agents, Page::Settings, Page::Teams];
+    /// The sidebar. History is on Connected, and Teams & SSO under Settings › Advanced.
+    const NAV: [Page; 6] = [Page::Home, Page::Sessions, Page::Links, Page::Machines, Page::Agents, Page::Settings];
+
+    /// The sidebar item a page belongs under.
+    fn nav(self) -> Page {
+        match self {
+            Page::History => Page::Sessions,
+            Page::Teams => Page::Settings,
+            p => p,
+        }
+    }
 
     fn label(self) -> &'static str {
         match self {
             Page::Home => "Home",
             Page::Sessions => "Connected",
-            Page::Links => "Links",
+            Page::Links => "Invite",
             Page::Machines => "Machines",
             Page::History => "History",
             Page::Agents => "AI agents",
@@ -628,7 +639,7 @@ impl Page {
         match self {
             Page::Home => I::House,
             Page::Sessions => I::MonitorSmartphone,
-            Page::Links => I::Link,
+            Page::Links => I::Users,
             Page::Machines => I::Network,
             Page::History => I::ClockFading,
             Page::Agents => I::Bot,
@@ -636,15 +647,6 @@ impl Page {
             Page::Teams => I::Building2,
         }
     }
-}
-
-/// Where an address on Home leads: this computer on your Tailscale network, on its own
-/// network (or a VPN into it), or from anywhere.
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Via {
-    Tailnet,
-    Network,
-    Anywhere,
 }
 
 pub struct GlassApp {
@@ -676,8 +678,15 @@ pub struct GlassApp {
     /// Notes for the agent, per question.
     notes: HashMap<u64, Entity<InputState>>,
     link: links::LinkForm,
-    /// Which address Home shows, copies and puts in the QR code.
-    via: Via,
+    /// A link Home made to connect one of your devices: (url, what it allows).
+    device_link: Option<(String, String)>,
+    device_link_busy: bool,
+    /// Settings shows its advanced sections.
+    show_advanced: bool,
+    /// Settings shows Troubleshooting.
+    show_troubleshoot: bool,
+    /// Settings shows the rows for changing the access token.
+    token_change: bool,
     rule: teams::RuleForm,
     show_token: bool,
     /// MCP clients: (client, installed here, glass added).
@@ -726,7 +735,11 @@ impl GlassApp {
             fields: HashMap::new(),
             notes: HashMap::new(),
             link: links::LinkForm::default(),
-            via: Via::Tailnet,
+            device_link: None,
+            device_link_busy: false,
+            show_advanced: false,
+            show_troubleshoot: false,
+            token_change: false,
             rule: teams::RuleForm::default(),
             show_token: false,
             clients: Vec::new(),
@@ -736,7 +749,12 @@ impl GlassApp {
         this.make_fields(window, cx);
         // For screenshots and tests: start on a page, or in setup.
         match std::env::var("GLASS_APP_PAGE").as_deref() {
-            Ok(name) if name.starts_with("setup") => this.setup = Some(setup::Setup::at(name.trim_start_matches("setup-"))),
+            Ok(name) if name.starts_with("setup") => {
+                let s = setup::Setup::at(name.trim_start_matches("setup-"));
+                let step = s.step;
+                this.setup = Some(s);
+                this.step_to(step, cx);
+            }
             Ok(name) => {
                 if let Some(p) = Page::ALL.into_iter().find(|p| p.label().to_lowercase().starts_with(name)) {
                     this.go(p, cx);
@@ -753,17 +771,6 @@ impl GlassApp {
                 this.connect(t, window, cx);
             }
         }
-        // While setup waits on Tailscale, check it every couple of seconds.
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_secs(2)).await;
-                let Ok(waiting) = this.update(cx, |this, _| this.setup.as_ref().is_some_and(|s| s.step == setup::Step::Tailscale)) else { break };
-                if waiting {
-                    let _ = cx.update(Store::refresh_tailnet);
-                }
-            }
-        })
-        .detach();
         cx.observe_window_appearance(window, |_, window, cx| {
             apply_theme(window, cx);
             cx.notify();
@@ -780,6 +787,7 @@ impl GlassApp {
         }
         let asks: Vec<u64> = s.snap.agent.asks.iter().map(|a| a.id).collect();
         self.notes.retain(|id, _| asks.contains(id));
+        self.setup_on_store(cx);
     }
 
     /// Shows another computer's screen in the window, connecting to it (or back to it, if
@@ -1083,11 +1091,11 @@ impl GlassApp {
                             ),
                     ),
             )
-            .children(Page::ALL.into_iter().map(|page| {
+            .children(Page::NAV.into_iter().map(|page| {
                 #[cfg(any(target_os = "macos", windows))]
-                let active = self.page == page && self.showing.is_none();
+                let active = self.page.nav() == page && self.showing.is_none();
                 #[cfg(not(any(target_os = "macos", windows)))]
-                let active = self.page == page;
+                let active = self.page.nav() == page;
                 let theme = cx.theme();
                 h_flex()
                     .id(SharedString::from(format!("nav-{}", page.label())))

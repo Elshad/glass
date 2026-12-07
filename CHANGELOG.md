@@ -2,6 +2,27 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## Unreleased
+
+### The Glass app, simpler
+
+- **Setup asks one question first:** use this computer from your other devices, or get help from someone right now. Get help opens the quick-support window (a code to read out, nothing installed).
+- **Setting up is automatic.** Glass turns itself on and starts at login, asks for the two macOS permissions (and moves on by itself once they're allowed), then shows a QR code. Three steps, no Tailscale step.
+- **Tailscale is optional.** Without it, setup's QR code (and Home's new **Connect a device**) is a link that works from any network. Home only mentions Tailscale when this computer was using it. Settings shows it as one optional row.
+- **Invite someone** (was Links): choose Use it or Only watch, and for how long; files, clipboard, asking each time and passkeys wait under More options. Links now work from any network by default (before, a link made without Tailscale pointed at this computer's localhost).
+- **Get help with this computer** is on Home, any time.
+- **Get Help can send a link**, not only read out a code: **Copy link** puts it on the clipboard to text or email to the person helping. It opens the same session, and they still need your OK.
+- **Settings is one short page:** a **Glass is on** switch (off asks first), **Ask before connecting: Never · Guests · Everyone** (one choice instead of two switches), Tailscale, your account (only the actions that apply), what happens while someone's connected, notifications, and Appearance with a text-size picker and colour swatches. **Troubleshooting** (restart, set up again, logs, feedback) and **Advanced** opens when asked for: Reaching this computer, Signing in (access token in one row, Teams & SSO), Video (recording and its folder in one row) and Your own network, with rows that don't apply hidden.
+- **A new setup asks before guests connect**, so a passed-on link still needs a yes. Existing settings aren't changed, and `glass setup --yes` doesn't do this (a headless computer has nobody to say yes).
+- **Each switch lives in one place.** Home drops its Quick settings and account rows (it keeps one "Add to my account" nudge, and the privacy screen while someone's connected). AI agent switches are only on AI agents, which also gains Terminal commands.
+- **The sidebar has six items:** History is now Recent on Connected, and Teams & SSO is under Settings › Advanced.
+- **`glass setup` in a terminal matches:** it asks set up or get help first, uses Tailscale only if it's ready (one line if not, never a stop), starts at login without asking, and makes the iPad link by itself. `glass setup --yes` no longer lists a missing Tailscale as something still needed.
+- The menu bar's and tray's **Copy link** is now **Copy address** (it copies this computer's address, not a link).
+- **Every control works with the keyboard and VoiceOver.** The segmented choices, text sizes and colour swatches are real buttons now (Tab to them, Space to pick), and every switch and icon-only button has a name, so VoiceOver and agents can find "Privacy screen" or "Copy the token". Advanced and More options point down when open.
+- **Cut off everyone asks first**, and only shows when someone has a link. Time left reads "26 days left", not "639 hours left".
+- **`glass link` works from any network by default**, like the app. `--tailnet` keeps a link to this computer's own address; `--anywhere` still works.
+- **The web console (`/admin/`) matches the app:** one column with Right now, Invite someone, Settings in plain words (Advanced folded away), your computers, and Teams & SSO and History folded away. Links work from any network by default.
+
 ## 0.18.0
 
 December 5, 2026

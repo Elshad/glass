@@ -144,8 +144,6 @@ pub fn prepare_unattended() -> Vec<crate::setup::Need> {
     needs
 }
 
-pub const TAILSCALE_INSTALL: &str = "Install Tailscale: winget install Tailscale.Tailscale (or https://tailscale.com/download/windows),\n\
-     then sign in from its tray icon. Install it on your other devices too.";
 pub const TAILSCALE_START: &str = "Tailscale is installed but its service isn't running. Start it from the Start menu, or run:\n  net start Tailscale";
 pub const TAILSCALE_SIGN_IN: &str =
     "Tailscale isn't signed in. Click its tray icon and log in, or run: tailscale up";

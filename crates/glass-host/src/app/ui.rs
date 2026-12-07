@@ -4,7 +4,8 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use gpui_kit::component::{ActiveTheme, Icon, Sizable, h_flex, v_flex};
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, Selectable, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -18,20 +19,11 @@ gpui_kit::assets::icon_assets!(
         EyeOff, QrCode, Globe, Lock, KeyRound, Plus, Trash, X, Pause, Play, Square, Send, Folder, Sparkles,
         RotateCw, SquareTerminal, MessageSquare, FingerprintPattern, Hand, Users, Zap, Clipboard, FileText,
         ChevronRight, LogOut, CircleX, MousePointerClick, LoaderCircle, RadioTower, Monitor, Laptop, Server,
-        Mail, Ban, Video, Palette, Wifi, Moon, CircleDot, ArrowRight, Bell, Smartphone, Mic, Keyboard, Maximize, Minimize, Unplug, Volume2, VolumeX, SkipBack, SkipForward, Pencil, ChevronLeft
+        Mail, Ban, Video, Palette, Wifi, Moon, CircleDot, ArrowRight, Bell, Smartphone, Mic, Keyboard, Maximize, Minimize, Unplug, Volume2, VolumeX, SkipBack, SkipForward, Pencil, ChevronLeft, ChevronDown
     ]
 );
 
-/// Tailscale's mark: nine dots, the top row dim, the middle solid, the bottom dim, solid, dim.
-pub fn tailscale() -> Icon {
-    const SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="#000">
-<circle cx="5" cy="5" r="2.6" fill-opacity=".38"/><circle cx="12" cy="5" r="2.6" fill-opacity=".38"/><circle cx="19" cy="5" r="2.6" fill-opacity=".38"/>
-<circle cx="5" cy="12" r="2.6"/><circle cx="12" cy="12" r="2.6"/><circle cx="19" cy="12" r="2.6"/>
-<circle cx="5" cy="19" r="2.6" fill-opacity=".38"/><circle cx="12" cy="19" r="2.6"/><circle cx="19" cy="19" r="2.6" fill-opacity=".38"/></g></svg>"##;
-    Icon::default().data(SVG)
-}
-
-/// The component icons, plus the ones above.
+/// The component icons, plus the ones above (Extra).
 pub struct Assets;
 
 impl AssetSource for Assets {
@@ -231,3 +223,62 @@ pub fn qr(text: &str, side: f32) -> impl IntoElement {
 pub fn status(text: impl Into<SharedString>, color: Hsla) -> impl IntoElement {
     h_flex().gap_1p5().text_xs().font_weight(FontWeight::MEDIUM).text_color(color).child(dot(color)).child(text.into())
 }
+
+/// One option of a [`segmented`] choice: a real button, so it takes focus, works from the
+/// keyboard and is named for VoiceOver, with the chosen one raised.
+pub fn choice(id: impl Into<ElementId>, label: impl Into<SharedString>, name: impl Into<SharedString>, active: bool, cx: &App) -> Button {
+    choice_with(id, name, active, cx).label(label)
+}
+
+/// A [`choice`] that draws its own content (a sized letter, a colour).
+pub fn choice_with(id: impl Into<ElementId>, name: impl Into<SharedString>, active: bool, cx: &App) -> Button {
+    let theme = cx.theme();
+    Button::new(id)
+        .small()
+        .ghost()
+        .accessibility_label(name)
+        .toggled(active)
+        .selected(active)
+        .rounded(px(7.))
+        .when(active, |b| b.bg(theme.background).shadow_sm())
+        .when(!active, |b| b.text_color(theme.muted_foreground))
+}
+
+/// A few mutually exclusive options in one pill, like macOS's segmented control.
+pub fn segmented(
+    id: &'static str,
+    name: &str,
+    labels: &[&'static str],
+    selected: usize,
+    disabled: bool,
+    on: impl Fn(usize, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> impl IntoElement {
+    let on = std::rc::Rc::new(on);
+    pill(cx).children(labels.iter().enumerate().map(|(i, &label)| {
+        let active = i == selected;
+        let on = on.clone();
+        choice((id, i), label, format!("{name}: {label}"), active, cx).disabled(disabled).on_click(move |_, window, cx| {
+            if !active {
+                on(i, window, cx)
+            }
+        })
+    }))
+}
+
+/// The track a [`segmented`] choice sits in.
+pub fn pill(cx: &App) -> Div {
+    h_flex().gap_0p5().p_0p5().rounded(px(9.)).bg(cx.theme().secondary_hover)
+}
+
+/// A button that's only an icon: the tooltip says what it does, and so does its name.
+pub fn icon_button(id: impl Into<ElementId>, icon: I, name: impl Into<SharedString>) -> Button {
+    let name: SharedString = name.into();
+    Button::new(id).small().ghost().icon(icon).tooltip(name.clone()).accessibility_label(name)
+}
+
+/// Show more or less: a chevron that points down while open.
+pub fn disclosure(id: &'static str, label: &'static str, open: bool) -> Button {
+    Button::new(id).ghost().small().icon(if open { I::ChevronDown } else { I::ChevronRight }).label(label).toggled(open)
+}
+

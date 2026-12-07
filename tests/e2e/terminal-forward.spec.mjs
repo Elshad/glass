@@ -79,7 +79,7 @@ test.describe('terminal', () => {
   });
 
   it('is not offered to guests', async ({ page, host }) => {
-    const { url } = JSON.parse(host.cli('link', '--json'));
+    const { url } = JSON.parse(host.cli('link', '--tailnet', '--json'));
     await page.goto(url.replace(/^https?:\/\/[^/]+/, host.base));
     await expectVideo(page);
     await expect(page.locator('#btn-terminal')).toBeHidden();

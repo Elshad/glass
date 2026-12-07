@@ -153,7 +153,7 @@ impl GlassApp {
         anywhere.push(ui::row(
             "Agents can ask",
             "Agents on Vercel, in claude.ai or on a server ask with standard MCP sign-in; you approve each once.",
-            Switch::new("agents-on").checked(agent.enabled).on_click(|on: &bool, window, cx| {
+            Switch::new("agents-on").accessibility_label("Agents can ask").checked(agent.enabled).on_click(|on: &bool, window, cx| {
                 let on = *on;
                 act(window, cx, move || actions::agents_enabled(on))
             }),
@@ -182,7 +182,7 @@ impl GlassApp {
                 (Some(u), true) => format!("Published with Tailscale Funnel: {u}"),
                 _ => "Publish just the agent sign-in and MCP endpoints with Tailscale Funnel, for agents outside your tailnet.".into(),
             },
-            Switch::new("agents-public").checked(agent.public).disabled(!agent.enabled).on_click(|on: &bool, window, cx| {
+            Switch::new("agents-public").accessibility_label("Agents from anywhere").checked(agent.public).disabled(!agent.enabled).on_click(|on: &bool, window, cx| {
                 let on = *on;
                 act(window, cx, move || actions::agents_public(on))
             }),
@@ -301,7 +301,20 @@ impl GlassApp {
             .child(ui::section("Agents from anywhere", anywhere, cx))
             .when(!grants.is_empty(), |d| d.child(ui::section("Agents from other devices", grants, cx)))
             .when(!recent.is_empty(), |d| d.child(ui::section("What agents did lately", recent, cx)))
-            .child(ui::section("Control", vec![steer], cx))
+            .child(ui::section(
+                "Control",
+                vec![
+                    steer,
+                    self.toggle(
+                        "agent-shell",
+                        "Terminal commands",
+                        "Your own agents (glass mcp) may run shell commands here, not just use the screen. Commands aren't seen on screen; viewers are told what ran.",
+                        snap.settings.agent_shell,
+                        cx,
+                    ),
+                ],
+                cx,
+            ))
             .child(how)
     }
 }

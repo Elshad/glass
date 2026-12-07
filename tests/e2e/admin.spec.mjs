@@ -31,24 +31,24 @@ test.describe('console', () => {
     await expect(page.locator('#viewers li')).toHaveText(/Chrome on (Mac|Linux)/);
 
     // A view-only link: the guest gets video but no keyboard button.
-    await page.locator('#link-form').getByRole('checkbox', { name: 'View only' }).check();
-    await page.locator('#link-form button[type=submit]').click();
+    await page.locator('#link-form').getByRole('radio', { name: 'Only watch' }).click();
+    await page.getByRole('button', { name: 'Create link' }).click();
     await expect(page.locator('#made-summary')).toContainText('view only');
     await expect(page.locator('#qr svg')).toBeVisible();
     const url = await page.locator('#made-url').textContent();
     const guest = await (await browser.newContext()).newPage();
-    await guest.goto(`${host.base}/#l=${url.match(/#l=([0-9a-f]{32})/)[1]}`);
+    await guest.goto(`${host.base}/#l=${url.match(/[#&]l=([0-9a-f]{32})/)[1]}`);
     await expectVideo(guest);
     await expect(guest.locator('#btn-keyboard')).toBeHidden();
 
     // Revoke it from the console: the guest is cut off.
     await page.reload();
-    await expect(page.locator('#passes li')).toHaveText(/view only/);
-    await page.locator('#passes li button', { hasText: 'Revoke' }).click();
+    await expect(page.locator('#passes li')).toHaveText(/Only watch/);
+    await page.locator('#passes').getByRole('button', { name: /^Revoke / }).click();
     await expect(guest.locator('#auth')).toBeVisible({ timeout: 20_000 });
 
     // A setting changed here is what `glass config` sees.
-    await page.locator('#settings').getByRole('switch', { name: 'ask-guests' }).check();
+    await page.locator('#settings').getByRole('radio', { name: 'Guests' }).click();
     await expect.poll(() => host.cli('config', 'ask-guests').trim()).toBe('on');
 
     // Groups in the address book, which the viewer's machines menu also uses.
@@ -60,7 +60,7 @@ test.describe('console', () => {
     await expect.poll(async () => (await (await fetch(`${host.base}/admin/api/groups`, { headers: { authorization: `Bearer ${host.token}` } })).json()).groups)
       .toEqual([{ name: 'Home', machines: ['nas.example.ts.net'] }]);
     // The offline machine with a known address can be woken.
-    await page.locator('#machines li', { hasText: 'nas' }).locator('button', { hasText: 'Wake' }).click();
+    await page.getByRole('button', { name: 'Wake nas' }).click();
     await expect(page.locator('ui-overlay-host')).toContainText('Wake-up sent');
     expect((await host.get('/test/records?kind=wake')).records).toContain('02:00:00:00:00:02');
   });

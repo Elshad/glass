@@ -29,15 +29,9 @@ pub fn try_tailscale_operator() -> bool {
     false
 }
 
-pub const TAILSCALE_INSTALL: &str = "Install the Tailscale app (https://tailscale.com/download/mac, or the Mac App Store),\n\
-     open it and sign in. Install it on your other devices too.";
 pub const TAILSCALE_START: &str = "Tailscale is installed but not running. Open the Tailscale app.";
 pub const TAILSCALE_SIGN_IN: &str =
     "Tailscale isn't signed in. Click its icon in the menu bar and log in.";
-
-pub fn open_url(url: &str) {
-    let _ = std::process::Command::new("open").arg(url).status();
-}
 
 /// macOS 15 renamed the Screen Recording pane.
 fn screen_pane_name() -> &'static str {

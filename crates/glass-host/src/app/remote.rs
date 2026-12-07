@@ -1259,7 +1259,7 @@ impl RemoteView {
                     .child(gpui_kit::component::Icon::new(if dir { I::Folder } else { I::FileText }).small().text_color(theme.muted_foreground))
                     .child(div().flex_1().min_w_0().truncate().text_sm().child(name))
                     .child(div().text_xs().text_color(theme.muted_foreground).child(detail))
-                    .child(Button::new(SharedString::from(format!("trash-{i}"))).xsmall().ghost().icon(I::Trash).on_click(cx.listener(move |this, _, window, cx| {
+                    .child(Button::new(SharedString::from(format!("trash-{i}"))).xsmall().ghost().icon(I::Trash).accessibility_label("Delete").tooltip("Delete").on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         let name = trash.rsplit('/').next().unwrap_or(&trash).to_string();
                         let answer = window.prompt(PromptLevel::Warning, &format!("Move “{name}” to the Trash on {}?", this.session.target.name), None, &["Move to Trash", "Cancel"], cx);
@@ -1297,8 +1297,8 @@ impl RemoteView {
                     .gap_1()
                     .child(Button::new("files-up").xsmall().ghost().icon(I::ChevronLeft).disabled(path.is_empty()).on_click(cx.listener(move |this, _, _, _| this.list_files(up.clone()))))
                     .child(div().flex_1().min_w_0().truncate().text_sm().font_weight(FontWeight::MEDIUM).child(if path.is_empty() { "Home".to_string() } else { format!("~/{path}") }))
-                    .child(Button::new("files-refresh").xsmall().ghost().icon(I::RefreshCw).on_click(cx.listener(|this, _, _, _| this.list_files(this.files.path.clone()))))
-                    .child(Button::new("files-send").xsmall().ghost().icon(I::Plus).on_click(cx.listener(move |this, _, window, cx| {
+                    .child(Button::new("files-refresh").xsmall().ghost().icon(I::RefreshCw).accessibility_label("Refresh").tooltip("Refresh").on_click(cx.listener(|this, _, _, _| this.list_files(this.files.path.clone()))))
+                    .child(Button::new("files-send").xsmall().ghost().icon(I::Plus).accessibility_label("Send files").tooltip("Send files").on_click(cx.listener(move |this, _, window, cx| {
                         let dir = here.clone();
                         let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: true, multiple: true, prompt: Some("Send here".into()) });
                         cx.spawn_in(window, async move |this, cx| {
@@ -1710,7 +1710,7 @@ impl Render for RemoteView {
             .when(full, |d| {
                 d.child(
                     div().absolute().top_2().right_2().child(
-                        Button::new("remote-exit-full").small().ghost().icon(I::Minimize).on_click(cx.listener(|this, _, window, cx| this.toggle_full_screen(window, cx))),
+                        Button::new("remote-exit-full").small().ghost().icon(I::Minimize).accessibility_label("Exit full screen").tooltip("Exit full screen").on_click(cx.listener(|this, _, window, cx| this.toggle_full_screen(window, cx))),
                     ),
                 )
             })

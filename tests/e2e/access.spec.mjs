@@ -20,7 +20,7 @@ const it = test.extend({
 async function makeLink(host, ...flags) {
   for (let i = 0; i < 30; i++) {
     try {
-      const made = JSON.parse(host.cli('link', '--json', '--for', '1h', ...flags));
+      const made = JSON.parse(host.cli('link', '--tailnet', '--json', '--for', '1h', ...flags));
       return { ...made, url: `${host.base}/#l=${made.url.match(/#l=([0-9a-f]{32})$/)[1]}` };
     } catch {
       await new Promise((r) => setTimeout(r, 200)); // status not written yet

@@ -23,7 +23,7 @@ async function addAuthenticator(page) {
 
 async function passkeyLink(host) {
   await new Promise((r) => setTimeout(r, 1500)); // the host has written its status, which `glass link` reads
-  const made = JSON.parse(host.cli('link', '--json', '--for', '1h', '--passkey'));
+  const made = JSON.parse(host.cli('link', '--tailnet', '--json', '--for', '1h', '--passkey'));
   expect(made.scope.passkey).toBe(true);
   return `${host.base}/#l=${made.url.match(/#l=([0-9a-f]{32})$/)[1]}`;
 }

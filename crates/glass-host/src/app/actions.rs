@@ -50,11 +50,6 @@ pub fn account_remove() -> Result<String> {
     })
 }
 
-/// Where your account lists your computers.
-pub fn computers_url() -> String {
-    format!("{}/computers", remote::base().trim_end_matches('/'))
-}
-
 pub fn privacy(on: bool) -> Result<String> {
     ipc::call(&ipc::Request::Privacy { on })?;
     Ok(if on { "This screen is blanked while you're viewed." } else { "Privacy screen off." }.into())
@@ -263,6 +258,21 @@ pub fn feedback(text: &str) -> Result<String> {
     anyhow::ensure!(!text.trim().is_empty(), "write something first");
     crate::post_feedback(text.trim(), "app")?;
     Ok("Thanks! Feedback sent.".into())
+}
+
+/// Opens the Get Help window (`glass support`) in its own process: a code to read to the
+/// person helping, until it's closed. Nothing is installed by it.
+pub fn get_help() -> Result<String> {
+    let exe = std::env::current_exe().context("can't find Glass")?;
+    // On Windows, the build without a console window.
+    #[cfg(windows)]
+    let exe = Some(exe.with_file_name("glassw.exe")).filter(|w| w.exists()).unwrap_or(exe);
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("support");
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    cmd.spawn().context("couldn't open Get Help")?;
+    Ok(String::new())
 }
 
 /// Opens a link, file or folder with what the system uses for it.

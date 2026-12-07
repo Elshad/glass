@@ -32,7 +32,7 @@ it('asks for a display in this screen\'s shape, then removes it', async ({ brows
 });
 
 it('is the owner\'s alone: a guest link doesn\'t offer it', async ({ browser, host }) => {
-  const made = JSON.parse(host.cli('link', '--json', '--for', '1h'));
+  const made = JSON.parse(host.cli('link', '--tailnet', '--json', '--for', '1h'));
   const page = await (await browser.newContext()).newPage();
   await page.goto(`${host.base}/#l=${made.url.match(/#l=([0-9a-f]{32})$/)[1]}`);
   await expectVideo(page);
