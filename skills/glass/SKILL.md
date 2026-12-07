@@ -5,7 +5,7 @@ description: Install, set up, check or troubleshoot Glass (glassdesk.dev), a low
 
 # Glass: set up any machine on the tailnet
 
-Glass streams a computer's screen to a browser and takes mouse, keyboard and touch input back. The host runs on macOS 13+ and on Linux x86_64 or ARM64 (Wayland). Every machine with Glass on the user's tailnet shows up in the client's **Machines** menu, so setting up one more machine is all it takes to control it from anywhere.
+Glass streams a computer's screen to a browser and takes mouse, keyboard and touch input back. The host runs on macOS 13+ and on Linux x86_64 or ARM64 (Wayland or X11). Every machine with Glass on the user's tailnet shows up in the client's **Machines** menu, so setting up one more machine is all it takes to control it from anywhere.
 
 You can do almost everything remotely. Two steps need a person at the target's screen (macOS permission switches, or the Linux share picker); your job is to do the rest and tell the user exactly what to click.
 
@@ -83,12 +83,12 @@ Common steps:
 | `tailscale-https` | Turn on HTTPS Certificates at https://login.tailscale.com/admin/dns | user, once per tailnet |
 | `tailscale-cert` | Linux: `sudo tailscale set --operator=$USER` on the target | you via SSH if sudo allows, else user |
 | `dependencies` | Linux packages (exact command for the distro's package manager given) | you via SSH if sudo allows, else user |
-| `input-access` | Linux uinput rule; `glass setup` on the target asks for sudo once | user |
+| `input-access` | Linux uinput rule; `glass setup` on the target asks for sudo once. On X11: the X server lacks XTEST | user |
 | `screen-recording`, `accessibility` | macOS permission switches | person at the screen |
-| `screen-share` | Linux share picker | person at the screen |
+| `screen-share` | Linux share picker. On X11 (`on_screen: false`): the service can't reach the X server; run `glass setup` inside the desktop session | person at the screen |
 | `service` | Service didn't start; see the logs below | you |
 
-If the service step fails over SSH on macOS, the user may not be logged in at the console (LaunchAgents need a GUI session). On Linux, `systemctl --user` needs a logged-in graphical session for the screen-share portal.
+If the service step fails over SSH on macOS, the user may not be logged in at the console (LaunchAgents need a GUI session). On Linux, `systemctl --user` needs a logged-in graphical session for the screen-share portal. On X11 (XFCE, i3, xrdp) there's no picker and input uses XTEST, but the service needs the session's `DISPLAY` and `XAUTHORITY`, so setup must run once inside that session.
 
 ## 6. Wait for it, then verify
 
@@ -126,7 +126,7 @@ Limit a link with `--view-only`, `--no-files`, `--no-clipboard`, `--ask` (the pe
 
 ## Use the computer yourself (MCP)
 
-Once Glass runs on a machine, you can see and use it through `glass mcp`, an MCP server with `screenshot`, `snapshot` (an app's window as text with refs, macOS), `press` and `set_value` (act on a ref without moving the pointer), `click`, `type_text`, `press_keys`, `scroll`, `drag`, `wait_for_change`, `request_help` and `confirm`. Suggest adding it when the user wants you to do something in an app with no API: `claude mcp add -s user glass -- glass mcp`. One server reaches every machine: `list_machines`, then pass `machine: "<name>"` to any tool. `run_command` runs a shell command there and returns its output, once the user has turned it on on that machine (`glass config agent-shell on`, or the Glass app's Settings); if it says it's off, ask them rather than working around it. The user watches you from any Glass viewer and can pause or stop you. Always `confirm` before anything hard to undo, and use `request_help` for sign-ins, 2FA codes and CAPTCHAs instead of working around them.
+Once Glass runs on a machine, you can see and use it through `glass mcp`, an MCP server with `screenshot` (`marks: true` numbers the front app's elements), `snapshot` (an app's window as text with refs, macOS and Windows; `find` narrows it), `press` and `set_value` (act on a ref without moving the pointer), `click`, `type_text`, `press_keys`, `scroll`, `drag`, `batch` (several steps in one call), `open` (an app or web page, macOS), `wait_for_change`, `record`, `request_help` and `confirm`. Clicks, keys and typing answer with where the keyboard is now, so you often needn't screenshot. Suggest adding it when the user wants you to do something in an app with no API: `claude mcp add -s user glass -- glass mcp`. One server reaches every machine: `list_machines`, then pass `machine: "<name>"` to any tool. `run_command` runs a shell command there and returns its output, once the user has turned it on on that machine (`glass config agent-shell on`, or the Glass app's Settings); if it says it's off, ask them rather than working around it. The user watches you from any Glass viewer and can pause or stop you. Always `confirm` before anything hard to undo, and use `request_help` for sign-ins, 2FA codes and CAPTCHAs instead of working around them.
 
 `wait_for_change` works from what the computer's capture says changed, so a caret or a spinner counts. By default it returns once the screen has been still for `idle_ms` (300). `change: true` waits for a change first. Every screenshot carries a `seq`; pass it as `since` to count changes after that picture, including ones that happened before the call. `region: [x, y, width, height]`, in screenshot pixels, counts only changes there (a field, a progress bar). To see what a click did: screenshot (seq 41), click, `wait_for_change` with `since: 41, change: true, idle_ms: 300`, then screenshot. Over HTTP it's `POST /agent/v1/act` with `{"action": "wait_for_change", "since": 41, "change": true, "idle_ms": 300, "region": [0, 0, 400, 80]}`. The reply has `changed`, `timed_out`, `seq` and `waited_ms`.
 
@@ -136,7 +136,8 @@ Once Glass runs on a machine, you can see and use it through `glass mcp`, an MCP
 
 - Status and logs: `glass status`, plus `~/Library/Logs/Glass/` (macOS) or `~/.local/state/glass/` and `journalctl --user -u glass` (Linux). `client.log` holds errors reported by connected browsers.
 - Permissions asked again after an update: macOS ties them to the exact binary; repeat step 5 and relay the on-screen steps.
-- Black screen: `capturing` is false. Screen Recording (macOS) or the share approval (Linux) is missing.
+- Black screen: `capturing` is false. Screen Recording (macOS) or the share approval (Linux Wayland) is missing; on X11 the service can't reach the display (re-run `glass setup` in the desktop session).
+- Claude Code from the viewer: if the machine has Claude Code installed and signed in, its owner can chat with it from the viewer's toolbar (it gets Glass's screen tools automatically). Nothing to set up.
 - Mouse and keyboard ignored: `accessibility` is false.
 - Can't connect: both devices need Tailscale, and the URL must use the `.ts.net` name the certificate was issued for.
 - Full docs: https://glassdesk.dev/llms-full.txt

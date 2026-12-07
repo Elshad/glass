@@ -14,7 +14,7 @@
   <a href="https://github.com/Ntarasiuk/glass/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Ntarasiuk/glass?color=5cb2ff"></a>
   <a href="https://github.com/Ntarasiuk/glass/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Ntarasiuk/glass/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6fdc8c"></a>
-  <img alt="macOS 13+ and Linux (Wayland)" src="https://img.shields.io/badge/host-macOS%2013%2B%20%7C%20Linux%20Wayland-lightgrey">
+  <img alt="macOS 13+ and Linux" src="https://img.shields.io/badge/host-macOS%2013%2B%20%7C%20Linux-lightgrey">
   <img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust-orange">
 </p>
 
@@ -79,7 +79,8 @@ And the viewer is just a web page. No app to install, no account to create.
 - **Your computers, at one address.** Sign in at glassdesk.dev/computers with a passkey (no email, no password) to see which of your computers are online and open any of them from any device. `glass account add` puts a computer there and pins your passkey on it, so the Glass app on your other computers opens it with a passkey confirmation instead of the access token. The website itself can't let anyone in: the computer checks the passkey.
 
 ### AI agents
-- **Let an agent drive, supervised.** `glass mcp` gives Claude Code (or any MCP client) the screens, pointer and keyboard of every computer on your tailnet running Glass. On a Mac it can also read an app's window as text and press buttons or fill in fields through Accessibility, without moving your pointer. Add it to Claude Code, Claude Desktop or Cursor in one click from the Mac app. You watch every step, pause or stop it, approve anything risky from your phone, and hand it a 2FA code when it's stuck.
+- **Let an agent drive, supervised.** `glass mcp` gives Claude Code (or any MCP client) the screens, pointer and keyboard of every computer on your tailnet running Glass. On a Mac it can also read an app's window as text and press buttons or fill in fields through Accessibility, without moving your pointer. Add it to Claude Code, Claude Desktop or Cursor in one click from the Mac app. You watch every step (the viewer zooms to where it acts), pause or stop it, approve anything risky from your phone, and hand it a 2FA code when it's stuck.
+- **Claude Code from any viewer.** If the computer has Claude Code signed in, chat with it from the toolbar: it runs there, on that computer's subscription, in a folder you pick, with Glass's tools to see and use the screen. Chats live on the computer and carry on when you disconnect; answer its questions from any of your devices.
 - **Agents from anywhere.** An agent on Vercel, in claude.ai or on a server asks to use your computer through standard MCP sign-in (works with Vercel Connect). You approve it once with one tap; then it works with no prompts, can't touch passwords or security settings, waits while you're using the computer, and every step is logged. Revoke it any time.
 - **Agent-ready setup.** Ask Claude Code to "set up Glass on my Mac mini" and it does it over SSH ([skill](#set-up-with-an-ai-agent)).
 
@@ -109,7 +110,7 @@ And the viewer is just a web page. No app to install, no account to create.
 **Host** (the computer you control):
 
 - macOS 13 Ventura or newer, Apple Silicon or Intel.
-- Linux (x86_64 or ARM64) on Wayland with PipeWire (beta). Built on Hyprland/Omarchy; works on GNOME and KDE. Arch, Fedora 40+, Ubuntu 24.04+.
+- Linux (x86_64 or ARM64) with PipeWire (beta), on Wayland (built on Hyprland/Omarchy; works on GNOME and KDE) or X11 (XFCE, i3, xrdp sessions). Arch, Fedora 40+, Ubuntu 24.04+.
   Video is encoded in software (OpenH264), so the ~20 ms above is the Mac figure. Glass can encode on the GPU instead through GStreamer: set `GLASS_ENCODER=nvenc` (NVIDIA), `vaapi` (Intel, AMD) or `gpu` (NVENC, else VA-API) for the service. GStreamer is loaded at run time from `share/glass/libglass_gst.so` (`cargo build --release -p glass-gst`), so the host starts without it; if something is missing, the log says what to install and Glass encodes with OpenH264.
 
 ```sh

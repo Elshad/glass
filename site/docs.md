@@ -1,10 +1,10 @@
 # Glass
 
-> Glass is a free, open-source, low-latency remote desktop for macOS and Linux (Wayland). Install it on the computer you want to control, then see and control it from a browser on an iPad, iPhone, or another computer. Typical latency is 15–30 ms from screen capture to display, over Tailscale or from anywhere through a one-time link (direct WebRTC, end-to-end encrypted). Nothing to install on the viewing device.
+> Glass is a free, open-source, low-latency remote desktop for macOS and Linux. Install it on the computer you want to control, then see and control it from a browser on an iPad, iPhone, or another computer. Typical latency is 15–30 ms from screen capture to display, over Tailscale or from anywhere through a one-time link (direct WebRTC, end-to-end encrypted). Nothing to install on the viewing device.
 
 - Website: https://glassdesk.dev
 - Install (on the computer to be controlled): `curl -fsSL glassdesk.dev | sh`
-- Hosts: macOS 13+ (Apple Silicon and Intel), and Linux (x86_64 or ARM64) on Wayland with glibc 2.39+ (beta; built for Hyprland/Omarchy, should work on GNOME and KDE; e.g. Arch, Fedora 40+, Ubuntu 24.04+).
+- Hosts: macOS 13+ (Apple Silicon and Intel), and Linux (x86_64 or ARM64) on Wayland or X11 with glibc 2.39+ (beta; built for Hyprland/Omarchy, should work on GNOME and KDE, and on X11 sessions such as XFCE, i3 and xrdp; e.g. Arch, Fedora 40+, Ubuntu 24.04+).
 - Viewers: any modern browser with WebTransport and WebCodecs: Safari 26.4+ (iPad, iPhone, Mac), Chrome, Chromium, Edge and Firefox, on any OS including Linux.
 - Price: free and open source (MIT): https://github.com/Ntarasiuk/glass
 
@@ -17,7 +17,7 @@ Features:
 - **Low latency.** About 15–30 ms capture-to-display on a home network or Tailscale, measured live in the stats overlay.
 - **120 fps and wide colour.** A viewer on a fast screen (120 Hz and up) gets up to 120 frames a second from a Mac whose display refreshes that fast (or a Linux or Windows computer encoding on its GPU); a wide-colour (Display P3) Mac display arrives in P3 instead of being clipped to sRGB.
 - **Works in the browser.** Open a URL on the iPad; there's no app to install. Add it to the Home Screen for a true fullscreen app.
-- **Full control.** Mouse, trackpad, keyboard, and touch (tap to click, drag, long-press to right-click, two-finger scroll), plus an on-screen keyboard button.
+- **Full control.** Mouse, trackpad, keyboard, and touch (tap to click, drag, long-press to right-click, two-finger scroll), plus an on-screen keyboard that comes up by itself when a text field on the computer gets the focus, with arrows, Esc and Tab above it.
 - **Fleet (new).** See every computer on your account in one list (model, system, disk, FileVault, firewall, battery), restart or update them from the page with a passkey confirmation, and mark the ones that break your rules. Off until you turn it on, computer by computer: [Glass Fleet](#glass-fleet-new).
 - **Trackpad mode on phones.** The screen works like a laptop trackpad: drag to move the pointer, tap to click, two-finger tap to right-click; zoomed in, the view follows the pointer. The toolbar folds into menus on small screens.
 - **Unlocks a locked Mac.** Type the password at the lock screen from the remote device, even on a MacBook with its lid closed (`glass config lid-awake on`, while it's plugged in).
@@ -45,7 +45,8 @@ Features:
 - **Microphone and controllers.** Your microphone reaches the computer, so its apps hear you (on a Mac through Glass Microphone, a small audio driver Glass installs with one password prompt). Game controllers reach Linux hosts, and Windows hosts with the free ViGEmBus driver.
 - **Keyboards per machine.** ⌘↔Ctrl, PC-keyboard and ⌘/⌥ swaps are remembered for each computer; an optional shortcut bar puts Mac shortcuts one tap away.
 - **Power.** Wake a sleeping machine (Wake-on-LAN), restart Glass or the whole computer and reconnect.
-- **AI agents, supervised.** `glass mcp` lets Claude Code, Claude Desktop, Cursor or any MCP client use the computer (and your other computers running Glass) while you watch each step, pause or stop it, and approve anything risky, from the viewer, the Mac app or a notification. On a Mac it can also read an app's window as text (`snapshot`) and press buttons or fill in fields by reference (`press`, `set_value`), without moving your pointer.
+- **AI agents, supervised.** `glass mcp` lets Claude Code, Claude Desktop, Cursor or any MCP client use the computer (and your other computers running Glass) while you watch each step, pause or stop it, and approve anything risky, from the viewer, the Mac app or a notification; the viewer zooms to where it acts. On a Mac or a Windows PC it can also read an app's window as text (`snapshot`) and press buttons or fill in fields by reference (`press`, `set_value`), without moving your pointer.
+- **Claude Code in the viewer.** If the computer has Claude Code signed in, chat with it from the toolbar: it runs on that computer, on its own subscription, and can see and use the screen. See [Chat with Claude Code](#chat-with-claude-code).
 - **The Glass app (macOS and Windows).** A native window for everything the command line does: setup, who's connected, links with QR codes, machines, history, AI agents, settings and teams. On a Mac in Applications, Spotlight and the menu bar (**Open Glass…**); on Windows in the Start menu and the tray icon.
 - **A console.** `https://<computer>/admin/`: who's connected, requests to allow, links with QR codes, devices, history, settings, access rules and an address book of your machines.
 - **For teams.** Single sign-on (any OpenID Connect provider), LDAP, SCIM provisioning, access rules per email, domain or group, and device posture checks.
@@ -101,6 +102,7 @@ It finishes by showing the connect URL and a QR code to scan with the iPad.
 - A banner shows the agent at work and its recent steps, and a ring marks every click. **Pause** holds its next step until you resume; **Stop** refuses everything until you **Allow again**.
 - Before anything hard to undo (sending, buying, deleting, posting) the agent asks you, and a card in the viewer lets you **Allow** or say **Don't**, with an optional note.
 - When it's stuck (a sign-in, a 2FA code, a CAPTCHA, a choice only you can make), it asks for help: you do that part from the viewer, tap **Done, hand back**, and it carries on. You also get a notification on the computer.
+- **Follow** (in the agent banner, on by default): the viewer zooms to where the agent acts, shows the display it works on, and eases back out once it's been quiet for a few seconds. Zoom yourself and following waits. Remembered per browser.
 
 Add it to Claude Code:
 
@@ -112,17 +114,30 @@ To make another computer the default instead of this one: `glass mcp --machine m
 
 Then ask, for example: "on my Mac, export the frames from the open Figma file to the Desktop". Any MCP client works the same way (command `glass`, argument `mcp`).
 
-Tools: `list_machines`, `screenshot`, `list_displays`, `click` (left, right, middle; double and triple), `move_pointer`, `drag`, `scroll`, `type_text` (any text), `press_keys` (`cmd+s`, `return`, `ctrl+c`…), `wait_for_change`, `snapshot`, `press`, `set_value`, `request_help`, `confirm` and `check_answer`. `confirm` and `request_help` take an optional `wait_seconds`: when you haven't answered by then, they say the question is pending (it stays up for you), and `check_answer` collects your answer later. Coordinates are in the pixels of the latest screenshot (1280×800 at most unless the agent asks for more), so they work with computer-use models as is.
+Tools: `list_machines`, `screenshot`, `list_displays`, `click` (left, right, middle; double and triple), `move_pointer`, `drag`, `scroll`, `type_text` (any text), `press_keys` (`cmd+s`, `return`, `ctrl+c`…), `batch`, `wait_for_change`, `snapshot`, `press`, `set_value`, `open`, `record`, `run_command`, `request_help`, `confirm` and `check_answer`. `confirm` and `request_help` take an optional `wait_seconds`: when you haven't answered by then, they say the question is pending (it stays up for you), and `check_answer` collects your answer later. Coordinates are in the pixels of the latest screenshot (1280×800 at most unless the agent asks for more), so they work with computer-use models as is.
+
+On a Mac or a Windows PC, clicks, keys, typing, `press`, `set_value` and `open` answer with where the keyboard is now (the app, window and focused field, with its text), so an agent can often go on without a screenshot. `batch` runs several steps (click, type, keys, pauses…) in one call and says where it stopped if one fails. `screenshot` with `marks: true` numbers the front app's elements on the picture (box 7 is ref `e7`). `open` opens an app or a web page directly (macOS); agents from other devices can open only web links and apps their grant allows.
 
 `wait_for_change` follows what the computer's capture says changed (ScreenCaptureKit, Desktop Duplication or PipeWire), so even a blinking caret or a spinner counts. By default it returns once the screen has been still for `idle_ms` (300 ms); with `change: true` it waits for a change first. Screenshots come with a `seq`: passed as `since`, only changes after that picture count, even ones that happened before the wait began. `region` (`[x, y, width, height]` in screenshot pixels) limits it to part of the screen.
 
 `record` makes an MP4 of the screen from the video Glass already sends viewers (nothing is re-encoded): for a few seconds (60 at most), or started and stopped by id (10 minutes at most). The agent gets the video back when it's 20 MB or less, and the file stays on the computer for a day, in Glass's config folder under `agent-recordings`. You see it in the viewer when an agent starts and stops recording. An agent you connected with a grant has its recording deleted if a protected app (passwords, keychains, or an app outside its limit) comes to the front.
 
-On a Mac, `snapshot` reads an app's window (and its menu bar) through Accessibility as text: each element's role, name and value, with a ref like `@k3f9:e12` on each one it can act on. `press` (buttons, links, checkboxes, tabs, menu items, rows) and `set_value` (text fields) act on a ref without moving your pointer, even in a window behind others. A ref is good only for the snapshot it came from: if the window changed, nothing happens and the agent is told to take a new snapshot. Password fields never show their contents, and an agent under a grant can't fill one in. Chrome and Electron apps (Slack, VS Code…) show a page's content only while their window is visible, so the agent brings the window to the front first; an app that has just launched may need a moment before it answers. Canvases, games and video don't appear in a snapshot: the agent uses screenshots for those.
+On a Mac (Accessibility) or a Windows PC (UI Automation), `snapshot` reads an app's window (and its menu bar) as text: each element's role, name and value, with a ref like `@k3f9:e12` on each one it can act on. `press` (buttons, links, checkboxes, tabs, menu items, rows) and `set_value` (text fields) act on a ref without moving your pointer, even in a window behind others. A ref is good only for the snapshot it came from: if the window changed, nothing happens and the agent is told to take a new snapshot. Password fields never show their contents, and an agent under a grant can't fill one in. Chrome and Electron apps (Slack, VS Code…) show a page's content only while their window is visible, so the agent brings the window to the front first; an app that has just launched may need a moment before it answers. Canvases, games and video don't appear in a snapshot: the agent uses screenshots for those. On a big window, `snapshot` with `find` returns just the elements the agent is after, each with where it is in screenshot pixels, so it can be clicked without a screenshot.
 
 `run_command` runs a shell command (your login shell; PowerShell on Windows) and gives the agent its exit code and the end of its output, instead of typing into a terminal window and reading the screen. **It's off until you turn it on**, on each computer: Glass app › Settings › AI agents › **Terminal commands**, or `glass config agent-shell on`. A command isn't seen on the screen the way the pointer is, so viewers are shown what was run; pausing holds the next command and stopping ends one that's running. It takes a folder (`cwd`), text for standard input (`stdin`) and a time limit (30 seconds by default, 10 minutes at most), and isn't a terminal: nothing can answer a prompt, and full-screen programs don't work. Only your own agents (`glass mcp`) get it, never an agent from another device, and an organization that turns the terminal off turns this off too.
 
 Only the computer's owner can drive it: your own tailnet devices, or this computer's token (which `glass mcp` reads by itself on this computer). Guests and links can't. Under the hood it's an HTTP API at `https://<computer>/agent/v1/` (`POST /agent/v1/act` with `{"action": "click", "x": 640, "y": 400}` and so on, sent as `Content-Type: application/json`), if you'd rather call it directly.
+
+## Chat with Claude Code
+
+If the computer you're viewing has [Claude Code](https://claude.com/claude-code) installed and signed in, the toolbar shows Claude's mark. Chats run there, headless, on that computer's own subscription, in a folder you choose; replies stream into the viewer.
+
+- **Owner only**, wherever the terminal is allowed (an organization that turns the terminal off turns this off too).
+- **Chats live on the computer**, not the viewer: they carry on when you disconnect, and every one of your devices sees them, their questions and their answers. Up to six run at once.
+- **Ready to use the screen.** Each chat comes with this Glass as its `glass` MCP server (standing in for any `glass` entry of your own), so Claude can see and use the computer without setup. The chat says if those tools didn't start.
+- **Permissions and model** can change mid-chat, including **Auto** (asks only about risky steps) and **Full access**, which also allows what's waiting. Claude asks before acting otherwise; answer from any device.
+- **See only what matters.** A status line says what Claude is doing or that it's waiting for you, and the tab title says "(Needs you)". Show every step, only failed ones, or just the replies.
+- **Settings** (provider, defaults for new chats) and **usage** (the 5-hour and weekly limits, with a warning near 90%) are on the chats' Settings page. A notification comes when a turn that took 30 seconds or more finishes.
 
 ## Agents from anywhere
 
@@ -326,11 +341,11 @@ glass fleet manage off           Forget every passkey; stop all actions
 
 ## Using Glass
 
-The toolbar (top right) groups its buttons: machines and displays, keyboard, sound, files, things for everyone connected (chat, drawing, recording), tools (terminal, ports), and the view (this device, fullscreen, the **…** menu, hide). It has:
+The toolbar (top right) groups its buttons: machines and displays, keyboard, sound, files, things for everyone connected (chat, drawing, recording), tools (terminal, ports, Claude), and the view (notifications, fullscreen, the **…** menu, hide). It has:
 
 - **Displays:** pick one display, or **All displays** to show every screen side by side in the same arrangement as System Settings → Displays.
 - **⌘ (Mac shortcuts):** one-tap app switcher, Spotlight, Mission Control, Hide, Quit, Close window, screenshot, Force Quit, and Lock Screen. Also keyboard remapping options (see below).
-- **Keyboard:** brings up the iPad's on-screen keyboard.
+- **Keyboard:** brings up the on-screen keyboard, with a row of arrows (they repeat while held), Esc and Tab above it. It also comes up by itself when a text field on the computer gets the focus, and goes away when it loses it, including fields in web pages in Chromium browsers (… › This device › **Keyboard for text fields**; not on Linux hosts, which can't report the focus).
 - **Send files to Mac:** uploads to `~/Downloads` (drag and drop also works, folders included).
 - **Get files from Mac:** opens a file chooser on the Mac's screen; chosen files arrive with a Save button.
 - **Files** (the computer's owner only): browse the home folder from the viewer, with previews of images, PDFs and videos. Filter as you type, download (or drag a file onto your desktop in Chrome), upload into the folder you're in (button, or drop files and folders on it), make folders, rename (F2) and move to the Trash (Delete). Arrow keys, Enter to open, Backspace to go up.
@@ -347,7 +362,9 @@ Touch gestures: tap = click, drag = drag, long-press = right-click, two fingers 
 
 **Keyboard and mouse mode** (touch screens: ⋯ menu › Keyboard and mouse mode): for when another screen shows the computer, such as a car's browser or a TV, and this phone is only its trackpad and keyboard. The picture is paused and hidden here (the computer stops sending it, and this device never raises the picture's size for others), the whole screen is the trackpad, and the toolbar's keyboard types. Tap **Show the screen** to go back.
 
-On a phone the toolbar folds each group into one button with a dropdown.
+On a phone the toolbar folds each group into one button with a menu (… › This device › **Compact toolbar** does it on a tablet or computer too). On an iPad, menus open as cards; on a phone, as sheets.
+
+Each machine's view is remembered in the browser: the display you picked, Sharp text, picture size, and Claude's settings and open chat.
 
 Apple Pencil and other styluses draw with pressure and tilt: the Mac sees a pen tablet, so Photoshop, Affinity, Krita and other drawing apps vary the stroke. Hovering (Pencil hover on newer iPads) moves the pointer without clicking.
 
@@ -366,8 +383,12 @@ More in the toolbar:
   - **Linux:** it comes in as a "Glass microphone" input while your mic is on, through PipeWire or PulseAudio. It needs `pactl`; `glass mic install` adds it with your package manager if it's missing.
 - **… (More), for the owner:** **Privacy screen** (blanks the computer's screen and ignores its keyboard and mouse while you're connected; `glass privacy on|off` from there), **Restart Glass**, **Restart computer** (Glass reconnects once someone is logged in) and **Console**.
 - **Machines:** sleeping machines Glass has seen before can be woken with Wake-on-LAN (also `glass wake <name|mac>`).
-- **This device** (the bell): what this browser does for Glass.
-  - **Notifications:** messages, questions (an agent asking before it acts or needing your help, someone asking to connect) and activity (someone joined, an update is ready), even with Glass closed. On iPhone and iPad, add Glass to the Home Screen first. `glass notifications` lists the devices that get them (`test`, `off <id>`), as does the Glass app's Settings.
+- **Notifications** (the bell): messages, questions (an agent asking before it acts or needing your help, someone asking to connect) and activity (someone joined, an update is ready), even with Glass closed. On iPhone and iPad, add Glass to the Home Screen first. `glass notifications` lists the devices that get them (`test`, `off <id>`), as does the Glass app's Settings.
+- **… › This device:** what this browser does for Glass.
+  - **Room for system bars** (iPhone and iPad, on by default): the picture stays clear of the status bar and home bar.
+  - **Screen edges:** bring the picture in from the top, bottom and sides, as a TV's picture size does.
+  - **Compact toolbar** and **Keyboard for text fields** (see above).
+  - **Glass shortcuts:** the keys the viewer keeps for itself (see below).
   - **Smooth motion:** on a screen faster than 60 Hz, up to 120 frames a second (on by default there; on a Mac host when its display is that fast too, and on Linux and Windows hosts encoding on the GPU). Every viewer shares the stream, and the fastest screen watching sets its pace: a 60 Hz viewer joining doesn't slow the others down. The stats overlay shows the frame rate. Browsers that hold pages to 60 Hz (Safari, by default) stay at 60.
   - **Keep screen awake** while connected (on by default).
   - **Picture in picture:** the screen in a floating window while you do something else.
@@ -381,7 +402,7 @@ More in the toolbar:
 
 Game controllers connected to the viewing device work on Linux hosts, and on Windows hosts with the free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver installed, as a virtual Xbox 360 controller.
 
-Local shortcuts (not sent to the Mac): Ctrl+Shift+F toggles fullscreen, Ctrl+Shift+H toggles the stats overlay.
+Glass shortcuts (kept by the viewer, never sent to the computer): Ctrl+Shift+F toggles fullscreen, Ctrl+Shift+H toggles the stats overlay. If an app on the computer needs one (Find in Files in most editors), rebind it or turn it off under … › This device › **Glass shortcuts**: pick one and press new keys (Ctrl, Alt or ⌘ required), ⌫ turns it off, Reset restores the defaults. Saved in this browser.
 
 ### A locked screen, or a closed lid
 
@@ -536,7 +557,7 @@ Files:
 
 ## Linux host (beta)
 
-The same one-liner installs Glass on Linux x86_64 and ARM64 (aarch64). The Linux host uses:
+The same one-liner installs Glass on Linux x86_64 and ARM64 (aarch64), on Wayland or X11 (chosen at run time: X11 when `DISPLAY` is set and `WAYLAND_DISPLAY` isn't). On Wayland the Linux host uses:
 
 - **Screen capture:** xdg-desktop-portal ScreenCast over PipeWire. On Hyprland (Omarchy), the share picker asks once which screen to share; Glass saves a restore token so it doesn't ask again.
 - **Encoding:** software H.264 (OpenH264, screen-content mode), up to 60 fps. Screens larger than 2560×1600 are halved before encoding, to keep the frame rate up. With `GLASS_ENCODER=gpu` (or `vaapi`, `nvenc`) it encodes on the GPU instead, up to 120 fps for viewers on fast screens.
@@ -549,7 +570,17 @@ The same one-liner installs Glass on Linux x86_64 and ARM64 (aarch64). The Linux
 - **Background service:** a systemd user unit (`~/.config/systemd/user/glass.service`) tied to the graphical session. Logs: `journalctl --user -u glass` and `~/.local/state/glass/`.
 - **Tailscale:** non-root users need to be Tailscale operators to fetch HTTPS certificates; setup offers to run `sudo tailscale set --operator=$USER`.
 
-Dependencies: PipeWire, wl-clipboard and your desktop's screen-sharing portal (`xdg-desktop-portal-hyprland`, `-gnome`, `-kde` or `-wlr`). Setup detects pacman, apt, dnf or zypper and offers to install what's missing, e.g. on Arch / Omarchy: `sudo pacman -S --needed pipewire xdg-desktop-portal-hyprland wl-clipboard`; on Ubuntu: `sudo apt-get install pipewire xdg-desktop-portal-gnome wl-clipboard`. Tailscale: `curl -fsSL https://tailscale.com/install.sh | sh`, then `sudo tailscale up`.
+**On X11** (XFCE, i3, xrdp sessions and other X sessions) it uses instead:
+
+- **Screen capture:** MIT-SHM capture of the root window, driven by DAMAGE, with the pointer drawn in from XFIXES. There is no share picker: capture starts with the service.
+- **Input:** XTEST, so no uinput rule or `sudo` is needed. If the X server has no XTEST extension, viewing works but remote input doesn't.
+- **Clipboard:** `xclip`.
+- **Background service:** the same systemd user unit, plus an XDG autostart entry for desktops without `graphical-session.target`. The service needs the session's `DISPLAY` and `XAUTHORITY`, so run `glass setup` inside the desktop session.
+- **Locked session:** read from the screensaver over D-Bus; the screen is woken with DPMS.
+
+Dependencies on X11: PipeWire (for audio) and xclip.
+
+Dependencies on Wayland: PipeWire, wl-clipboard and your desktop's screen-sharing portal (`xdg-desktop-portal-hyprland`, `-gnome`, `-kde` or `-wlr`). Setup detects pacman, apt, dnf or zypper and offers to install what's missing, e.g. on Arch / Omarchy: `sudo pacman -S --needed pipewire xdg-desktop-portal-hyprland wl-clipboard`; on Ubuntu: `sudo apt-get install pipewire xdg-desktop-portal-gnome wl-clipboard`. Tailscale: `curl -fsSL https://tailscale.com/install.sh | sh`, then `sudo tailscale up`.
 
 Keys arrive as typed on Linux hosts: ⌘ on an Apple keyboard is Super. Paste from the viewer's clipboard sends Ctrl+V.
 
@@ -585,7 +616,7 @@ Open the Glass URL in Chromium, Chrome, or Firefox with Tailscale running. When 
 - Super → Ctrl
 - Alt → ⌥
 
-Hyprland keeps its own Super shortcuts. In fullscreen (Ctrl+Shift+F), Chromium's Keyboard Lock passes everything else through. If the browser has no hardware H.264 decoder, Glass uses software decoding automatically.
+Hyprland keeps its own Super shortcuts. In fullscreen (Ctrl+Shift+F), Chromium's Keyboard Lock passes everything else through. Turning it on is remembered in this browser: after a relaunch, the first tap on the screen turns it back on (Chrome needs a tap). Turning it off forgets it; holding Esc out of it stops asking for this visit. If the browser has no hardware H.264 decoder, Glass uses software decoding automatically.
 
 ## Security and privacy
 
@@ -614,7 +645,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 ## Requirements
 
-- Host: macOS 13 Ventura or newer (Apple Silicon or Intel), or Linux (x86_64 or ARM64) with a Wayland compositor that supports the ScreenCast portal, plus PipeWire.
+- Host: macOS 13 Ventura or newer (Apple Silicon or Intel), or Linux (x86_64 or ARM64) with PipeWire and either a Wayland compositor that supports the ScreenCast portal or an X11 session with XTEST.
 - Viewer: a browser with WebTransport and WebCodecs, such as Safari 26.4+ on iPadOS/iOS/macOS, or current Chrome, Edge, or Firefox.
 - Remote access: Tailscale on both devices with HTTPS Certificates enabled for the tailnet (free plan works).
 
@@ -647,7 +678,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 **How is it different from Parsec, Moonlight, or Jump Desktop?** Those need a native app on the viewing device. Glass runs in a browser, aims for similar latency, and is built for Mac and Linux hosts.
 
-**Does it work on Linux?** Yes, as a viewer in any modern browser, and as a host on Wayland (beta).
+**Does it work on Linux?** Yes, as a viewer in any modern browser, and as a host on Wayland or X11 (beta).
 
 **Does it work on Windows?** As a viewer, yes, in any modern browser. As a host, in beta: see [Windows host](#windows-host-beta).
 
