@@ -1,6 +1,7 @@
 // Toolbar, panels, toasts and the token prompt. DOM writes only; no layout reads.
 
 import { CUSTOM_KEY, comboFromEvent, parseCustom, serializeCustom } from './shortcuts.js';
+import { VIEWER_ACTIONS } from './viewer-keys.js';
 import { droppedFiles } from './device.js';
 import './vendor/ui-sdk/web/menu.js';
 import './vendor/ui-sdk/web/toggle.js';
@@ -211,7 +212,7 @@ export function onPress(button, fn) {
 }
 
 
-export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () => {}, onSelectDisplay, onSharp, onListWindows, onSelectWindow, onShortcut, shortcuts, swapCmdOption, onSwapCmdOption, ctrlAsCmd, onCtrlAsCmd, pcKeyboard, onPcKeyboard, onKeyboard, onUploadFiles, onRequestFiles, onAudio, onMic, onFullscreen, onToggleStats, onPrivacy, onRestart, onSas, onToken, onTerminal = () => {}, onOpenDevice = () => {}, onOpenMore = () => {}, onTrackpad = () => {}, onPad = () => {}, autoKeyboard = null, onExtend = () => {}, resolution = 'auto', onResolution, fitSizes = () => [], deviceName = () => 'device' }) {
+export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () => {}, onSelectDisplay, onSharp, onListWindows, onSelectWindow, onShortcut, shortcuts, swapCmdOption, onSwapCmdOption, ctrlAsCmd, onCtrlAsCmd, pcKeyboard, onPcKeyboard, onKeyboard, onUploadFiles, onRequestFiles, onAudio, onMic, onFullscreen, onToggleStats, onPrivacy, onRestart, onSas, onToken, onTerminal = () => {}, onOpenDevice = () => {}, onOpenMore = () => {}, onTrackpad = () => {}, onPad = () => {}, autoKeyboard = null, viewerKeys = null, onExtend = () => {}, resolution = 'auto', onResolution, fitSizes = () => [], deviceName = () => 'device' }) {
   const toolbar = $('toolbar');
   const keys = $('keys');
   const menus = Object.fromEntries(['machines', 'displays', 'shortcuts', 'more', 'ports', 'device'].map((name) => [
@@ -643,8 +644,68 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
   let hostOs;
   let canInput = true;
   let deviceSettings = [];
+  // Glass's own shortcuts (viewer-keys.js): pick one, press a new combo, or turn it off.
+  let rebinding = null; // the action waiting for its new combo
+  let stopRebinding = () => {};
+  // Closing the menu cancels it, so a later key isn't taken.
+  menus.more.menu.addEventListener('openchange', (e) => { if (!e.detail.value) stopRebinding(); });
+  function rebind(id, item) {
+    if (rebinding) return;
+    rebinding = id;
+    const meta = item.querySelector('.meta');
+    if (meta) meta.textContent = 'Press keys… (⌫ off, Esc cancel)';
+    const onKey = (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+      if (e.code === 'Escape' && plain) return finish();
+      if ((e.code === 'Backspace' || e.code === 'Delete') && plain) return finish(null);
+      const combo = comboFromEvent(e);
+      if (!combo) return;
+      if (!viewerKeys.bind(id, combo.codes)) {
+        toast({ text: 'Use Ctrl, Alt or ⌘ in a Glass shortcut, so it doesn’t take a key you type with.', kind: 'error' });
+        return;
+      }
+      finish();
+    };
+    const swallowUp = (e) => e.stopImmediatePropagation();
+    stopRebinding = () => finish();
+    function finish(codes) {
+      if (rebinding !== id) return;
+      stopRebinding = () => {};
+      removeEventListener('keydown', onKey, true);
+      setTimeout(() => removeEventListener('keyup', swallowUp, true), 300);
+      if (codes === null) viewerKeys.bind(id, null);
+      rebinding = null;
+      refreshViewerKeys();
+    }
+    addEventListener('keydown', onKey, true);
+    addEventListener('keyup', swallowUp, true);
+  }
+  function refreshViewerKeys() {
+    const fs = viewerKeys?.label('fullscreen');
+    $('btn-fullscreen').title = fs ? `Fullscreen (${fs})` : 'Fullscreen';
+    renderMore();
+  }
+  function glassKeysMenu() {
+    const sub = document.createElement('ui-menu-sub');
+    const trigger = itemText(document.createElement('ui-menu-sub-trigger'), 'Glass shortcuts', '›');
+    const content = document.createElement('ui-menu-sub-content');
+    content.className = 'panel glass';
+    content.append(
+      ...VIEWER_ACTIONS.map(({ id, label }) => {
+        const item = menuItem(label, viewerKeys.label(id) || 'Off', () => rebind(id, item), { close: false });
+        return item;
+      }),
+      menuNote('Pick one, then press its new keys. Glass keeps these, so the computer never gets them.'),
+    );
+    if (viewerKeys.customized) content.append(menuItem('Reset to defaults', '', () => { viewerKeys.reset(); refreshViewerKeys(); }, { close: false }));
+    sub.append(trigger, content);
+    return sub;
+  }
+  queueMicrotask(refreshViewerKeys);
   function renderMore() {
-    const items = [checkItem('Stats', 'Ctrl+Shift+H', statsOn, () => onToggleStats?.(), { close: true, kbd: true })];
+    const items = [checkItem('Stats', viewerKeys?.label('stats') ?? '', statsOn, () => onToggleStats?.(), { close: true, kbd: true })];
     // Ctrl+Alt+Del: any input-capable viewer of a Windows host (needs the secure-desktop service).
     if (hostOs === 'windows' && canInput) {
       items.push(menuItem('Send Ctrl+Alt+Del', 'secure attention', () => onSas?.()));
@@ -653,13 +714,14 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
     if (padAvailable) {
       items.push(checkItem('Trackpad and keyboard only', 'Pauses the picture here, for when another screen shows it', padActive, (on) => onPad(on), { close: true }));
     }
-    if (autoKeyboard && canInput) {
+    if (autoKeyboard?.available() && canInput) {
       items.push(checkItem('Keyboard for text fields', 'Opens when a field on the computer gets focus', autoKeyboard.on(), (on, el) => {
         autoKeyboard.set(on);
         el.checked = on;
       }));
     }
-    if (deviceSettings.length) items.push(menuSeparator(), menuHeading('This device'), ...deviceSettings);
+    const thisDevice = [...deviceSettings, ...(viewerKeys ? [glassKeysMenu()] : [])];
+    if (thisDevice.length) items.push(menuSeparator(), menuHeading('This device'), ...thisDevice);
     if (!isOwner) {
       fillMenu(menus.more.panel, items);
       return;

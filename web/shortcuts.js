@@ -1,7 +1,7 @@
 // Custom shortcuts for the ⌘ menu: a key combo recorded in the page, kept in localStorage
 // as KeyboardEvent.code names (layout-independent), sent as Mac keycodes.
 
-import { MAC_KEYCODES } from './keymap.js';
+import { MAC_KEYCODES, physicalCode } from './keymap.js';
 
 export const CUSTOM_KEY = 'glass.customShortcuts';
 const MAX_CUSTOM = 24;
@@ -41,8 +41,9 @@ function keyLabel(code) {
  * are down (wait for the real key) or for keys the Mac has no code for.
  */
 export function comboFromEvent(e) {
-  if (!e.code || MODIFIER_CODES.test(e.code) || MAC_KEYCODES[e.code] === undefined) return null;
-  const codes = [...MODIFIERS.filter(([flag]) => e[flag]).map(([, code]) => code), e.code];
+  const key = physicalCode(e);
+  if (!key || MODIFIER_CODES.test(key) || MAC_KEYCODES[key] === undefined) return null;
+  const codes = [...MODIFIERS.filter(([flag]) => e[flag]).map(([, code]) => code), key];
   return { codes, keysLabel: labelFor(codes) };
 }
 

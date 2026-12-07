@@ -23,6 +23,20 @@ export const MAC_KEYCODES = {
 
 export const KVK_SHIFT = MAC_KEYCODES.ShiftLeft;
 
+// Keys that move or leave rather than edit, named the same in `key` and `code`. Android
+// Chrome with an IME (Samsung Keyboard and a Bluetooth keyboard) can send these with
+// keyCode 229 and no `code`. (Editing keys also arrive as beforeinput, so they stay out.)
+export const NAV_KEYS = new Set([
+  'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown',
+  'Escape', 'Tab',
+]);
+
+/** The physical key's `code`, or one named by `key` for keys that type nothing. */
+export function physicalCode(e) {
+  if (e.code && MAC_KEYCODES[e.code] !== undefined) return e.code;
+  return NAV_KEYS.has(e.key) ? e.key : e.code;
+}
+
 // US layout: characters reachable without Shift, and their Shift counterparts.
 const PLAIN = {
   '`': 'Backquote', '-': 'Minus', '=': 'Equal', '[': 'BracketLeft', ']': 'BracketRight',

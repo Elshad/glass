@@ -282,3 +282,53 @@ it('hiding the toolbar keeps the keyboard up, and the zoom pill clears the toolb
   await page.locator('#btn-hide-toolbar').click();
   await expect.poll(async () => (await page.locator('#zoom-pill').boundingBox()).y).toBeLessThan(pill.y - 30);
 });
+
+// keybar.js runs on phones and tablets (by user agent).
+const android = { ...phone, viewport: { width: 933, height: 704 }, deviceScaleFactor: 2.625, userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36' };
+
+it('the Keyboard button brings the keyboard up after a tap held it off', async ({ browser, host }) => {
+  const page = await (await browser.newContext(android)).newPage();
+  await page.goto(host.url());
+  await expectVideo(page);
+  // A tap focuses the key sink with the keyboard off, waiting to hear about a text field.
+  await page.locator('#screens [data-stream]:not(.hidden)').first().tap();
+  await expect.poll(() => page.evaluate(() => [document.activeElement?.id, document.getElementById('keys').inputMode].join())).toBe('keys,none');
+  await toolbarClick(page, 'btn-keyboard');
+  await expect.poll(() => page.evaluate(() => [document.activeElement?.id, document.getElementById('keys').inputMode].join())).toBe('keys,');
+});
+
+it('a Linux computer, which can\'t say when a field has focus, gets no automatic keyboard', async ({ browser }) => {
+  const host = await new Host({ os: 'linux' }).start();
+  try {
+    const page = await (await browser.newContext(android)).newPage();
+    await page.goto(host.url());
+    await expectVideo(page);
+    await page.locator('#screens [data-stream]:not(.hidden)').first().tap();
+    await page.waitForTimeout(200);
+    expect(await page.evaluate(() => document.activeElement?.id)).not.toBe('keys');
+    await toolbarClick(page, 'btn-keyboard');
+    await expect.poll(() => page.evaluate(() => [document.activeElement?.id, document.getElementById('keys').inputMode].join())).toBe('keys,');
+  } finally {
+    await host.stop();
+  }
+});
+
+// An IME that takes a hardware key and sends it on (InputConnection.sendKeyEvent) sends it
+// without a scan code, and Chrome then gives it no `code` (web_input_event_builders_android.cc).
+for (const keyCode of [37, 229]) {
+  it(`arrows an Android IME passes on with no code (keyCode ${keyCode}) still reach the computer`, async ({ page, host }) => {
+    await page.goto(host.url());
+    await expectVideo(page);
+    await host.clearInput();
+    await page.evaluate((keyCode) => {
+      for (const type of ['keydown', 'keyup']) {
+        const e = new KeyboardEvent(type, { key: 'ArrowLeft', code: '', bubbles: true, cancelable: true });
+        Object.defineProperty(e, 'keyCode', { get: () => keyCode });
+        document.getElementById('keys').dispatchEvent(e);
+      }
+    }, keyCode);
+    const left = 0x7b;
+    await expect.poll(async () => (await host.input('keydown')).events.map((e) => e.keycode)).toContain(left);
+    await expect.poll(async () => (await host.input('keyup')).events.map((e) => e.keycode)).toContain(left);
+  });
+}
