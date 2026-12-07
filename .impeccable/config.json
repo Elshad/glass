@@ -10,6 +10,15 @@
           "web/index.html"
         ],
         "createdAt": "2026-10-21T04:21:46.092Z"
+      },
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "web/index.html"
+        ],
+        "createdAt": "2026-12-07T15:49:28.802Z",
+        "reason": "Claude triage: #agent-bar .dot and #chats-status dot pulse only while an agent/chat is actively running (animation: none when paused/stopped/asking); user objected to removing the pulse."
       }
     ]
   }

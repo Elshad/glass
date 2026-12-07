@@ -2,6 +2,14 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## 0.20.0
+
+December 7, 2026
+
+### Viewer
+
+- **Notifications are centred again** at the bottom of the screen. On phones they sat half off the left edge (the update offer's text was cut off).
+
 ## 0.19.0
 
 December 6, 2026
