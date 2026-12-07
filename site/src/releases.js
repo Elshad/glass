@@ -5,7 +5,7 @@
  * which is what that request was actually served).
  */
 export async function releaseInfo(env, url, file) {
-  const m = file.match(/^glass-(latest|\d+\.\d+\.\d+)-([a-z]+)-(\w+)\.(tar\.gz|zip|msi)$/);
+  const m = file.match(/^glass-(latest|\d+\.\d+\.\d+)-([a-z]+)-(\w+)\.(tar\.gz|zip|msi|dmg)$/);
   if (!m) return { version: 'unknown', os: 'unknown', arch: 'unknown', format: 'unknown' };
   let version = m[1];
   if (version === 'latest') {

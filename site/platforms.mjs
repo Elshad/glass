@@ -16,6 +16,10 @@ export const HOST_PAGES = [
     prompt: '$',
     command: MAC_CMD,
     commandHint: 'In Terminal on the Mac (Spotlight, ⌘ Space, type Terminal).',
+    // [label, release platform, extension, note]: shown only when that file is in the release.
+    downloads: [
+      ['Glass for Mac (.dmg)', 'darwin-universal', 'dmg', 'Apple Silicon and Intel. Open it and drag Glass to Applications.'],
+    ],
     setup: [
       ['Run the installer', 'It checks the checksum, installs to <code>~/.glass</code> and opens <b>Glass.app</b>, which walks through setup in a few clicks.'],
       ['Allow Screen Recording and Accessibility', 'Glass opens each System Settings pane for you and carries on as soon as it works. They stay allowed across updates.'],
@@ -52,6 +56,12 @@ export const HOST_PAGES = [
     prompt: '>',
     command: WIN_CMD,
     commandHint: 'In PowerShell on the PC (Start menu, type PowerShell).',
+    downloads: [
+      ['Installer, x64 (.msi)', 'windows-x86_64', 'msi', 'Most PCs: Intel and AMD.'],
+      ['Installer, Arm (.msi)', 'windows-arm64', 'msi', 'Snapdragon and other Arm PCs.'],
+      ['Portable zip, x64', 'windows-x86_64', 'zip', 'What the PowerShell installer uses.'],
+      ['Portable zip, Arm', 'windows-arm64', 'zip', 'What the PowerShell installer uses.'],
+    ],
     setup: [
       ['Run the installer', 'It installs to <code>%LOCALAPPDATA%\\Programs\\Glass</code> for your user, starts Glass at sign-in, and runs <code>glass setup</code>. For managed installs there’s a per-machine MSI with Group Policy settings.'],
       ['Allow it on your network', 'Setup adds a firewall rule named Glass for private networks (narrowed to Tailscale’s addresses when you bind Glass to Tailscale).'],
@@ -89,6 +99,10 @@ export const HOST_PAGES = [
     prompt: '$',
     command: MAC_CMD,
     commandHint: 'In a terminal inside your desktop session. Arch, Fedora 40+, Ubuntu 24.04+ and others.',
+    downloads: [
+      ['Linux x86_64 (.tar.gz)', 'linux-x86_64', 'tar.gz', 'Most PCs. Unpack and run <code>bin/glass setup</code>.'],
+      ['Linux ARM64 (.tar.gz)', 'linux-aarch64', 'tar.gz', 'Raspberry Pi 5, Ampere, Apple Silicon VMs. Unpack and run <code>bin/glass setup</code>.'],
+    ],
     setup: [
       ['Run the installer', 'It installs to <code>~/.glass</code> and starts <code>glass setup</code>, which installs what’s missing with pacman, apt, dnf or zypper and sets up a systemd user service.'],
       ['Allow screen sharing and input', 'On Wayland, pick the screen in your desktop’s share picker once (Glass remembers it), and setup adds a uinput rule for the mouse and keyboard (<code>sudo</code> once). On X11 there’s nothing to approve.'],
