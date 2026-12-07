@@ -103,9 +103,13 @@ ui-button { display: contents; }
 .works { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 22px 0 0; padding: 0; list-style: none; }
 .works li {
   --lg-panel-radius: 999px;
-  display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px 0 14px;
+  display: flex; height: 38px;
   color: var(--text); font-size: 13px;
 }
+.works a { display: flex; align-items: center; gap: 8px; padding: 0 16px 0 14px; border-radius: 999px; color: inherit; text-decoration: none; }
+.works a::after { content: "›"; margin-left: 2px; color: var(--text-faint); transition: transform 0.15s ease; }
+.works a:hover::after, .works a:focus-visible::after { transform: translateX(2px); color: var(--text); }
+.works a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .works span { color: var(--text-faint); }
 .works b { font-weight: 600; letter-spacing: -0.01em; }
 .works .apple { width: 15px; height: 15px; margin-top: -2px; }

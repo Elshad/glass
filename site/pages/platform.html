@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{os_title}} · Glass</title>
+  <meta name="description" content="{{os_description}}">
+  <link rel="canonical" href="https://glassdesk.dev/{{os_slug}}">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-512.png">
+  <meta name="theme-color" content="#07080a">
+  <link rel="preload" href="/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/hanken-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/glassy/glassy.css">
+  <link rel="stylesheet" href="/style.css">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <meta property="og:type" content="website">
+  <meta property="article:modified_time" content="{{modified}}">
+  <meta property="og:site_name" content="Glass">
+  <meta property="og:url" content="https://glassdesk.dev/{{os_slug}}">
+  <meta property="og:title" content="{{os_title}} · Glass">
+  <meta property="og:description" content="{{os_description}}">
+  <meta property="og:image" content="{{os_og_image}}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="{{os_og_image}}">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    "{{organization}}",
+    "{{author}}",
+    {
+      "@type": "WebPage",
+      "@id": "https://glassdesk.dev/{{os_slug}}#webpage",
+      "url": "https://glassdesk.dev/{{os_slug}}",
+      "name": "{{os_title}} · Glass",
+      "description": "{{os_description}}",
+      "isPartOf": { "@id": "https://glassdesk.dev/#website" },
+      "about": { "@id": "https://glassdesk.dev/#software" },
+      "publisher": { "@id": "https://glassdesk.dev/#organization" },
+      "dateModified": "{{modified}}",
+      "inLanguage": "en"
+    },
+    {{os_faq_ld}}
+  ]
+}
+  </script>
+  <style>
+    .os-page { display: grid; gap: clamp(36px, 5vw, 56px); padding: clamp(40px, 7vw, 88px) 0 clamp(48px, 8vw, 96px); }
+    .os-page > section { max-width: 760px; }
+    .os-page .crumbs { color: var(--text-faint); font-size: 14px; margin-bottom: 14px; }
+    .os-page .crumbs a { color: inherit; }
+    .os-page h1 { margin: 0; font-size: clamp(36px, 5.2vw, 60px); line-height: 1.02; }
+    .os-page .beta { display: inline-block; vertical-align: middle; margin-left: 10px; padding: 3px 10px; border-radius: 999px; font: 600 13px var(--body, inherit); letter-spacing: 0; background: rgb(255 255 255 / 0.08); color: var(--text-dim); }
+    .os-page .lead { margin: 18px 0 0; color: var(--text-dim); font-size: clamp(17px, 1.5vw, 19px); max-width: 56ch; }
+    .os-page .command { margin-top: 22px; max-width: 520px; }
+    .os-page .hint { margin: 10px 0 0; color: var(--text-faint); font-size: 14px; }
+    .os-page .others { margin: 18px 0 0; color: var(--text-faint); font-size: 14px; }
+    .os-page .others a { color: var(--text-dim); }
+    .os-page figure { margin: 0; max-width: 1100px; }
+    .os-page figure img { display: block; width: 100%; height: auto; border-radius: 18px; border: 1px solid var(--line); }
+    .os-page figcaption { margin-top: 10px; color: var(--text-faint); font-size: 14px; }
+    .os-page h2 { margin: 0 0 16px; font-size: clamp(24px, 2.6vw, 30px); }
+    .os-page ol.steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 20px; counter-reset: step; }
+    .os-page ol.steps li { display: grid; grid-template-columns: 34px 1fr; gap: 14px; align-items: start; counter-increment: step; }
+    .os-page ol.steps li::before { content: counter(step); display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: rgb(255 255 255 / 0.07); font-weight: 650; }
+    .os-page ol.steps strong { display: block; font-size: 18px; margin-bottom: 4px; }
+    .os-page ol.steps span, .os-page .notes li, .os-page .faq p { color: var(--text-dim); }
+    .os-page .highlights { max-width: 1100px; }
+    .os-page .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+    .os-page .grid li { padding: 20px 22px; border-radius: 18px; border: 1px solid var(--line); background: rgb(255 255 255 / 0.03); }
+    .os-page .grid strong { display: block; font: 650 17px var(--display); margin-bottom: 6px; }
+    .os-page .grid span { color: var(--text-dim); font-size: 15px; }
+    .os-page .notes ul { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+    .os-page .faq h3 { margin: 22px 0 6px; font: 650 18px var(--display); }
+    .os-page .faq p { margin: 0; }
+    .os-page code { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <header class="site wrap lg-glass-surface" data-lg-preset="header">
+    <a class="brand" href="/"><img src="/icon.svg" alt="Glass logo" width="26" height="26">Glass</a>
+    <nav aria-label="Main">
+      <a href="/features">Features</a>
+      <a href="/guides">Guides</a>
+      <a href="/docs">Docs</a>
+      <a href="https://github.com/Ntarasiuk/glass">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="os-page wrap">
+    <section>
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Glass</a> › {{os_name}}</nav>
+      <h1>{{os_title}}{{os_beta}}</h1>
+      <p class="lead">{{os_lead}}</p>
+      <div class="command lg-glass-surface" data-lg-preset="control" data-copy="{{os_command}}">
+        <code><span class="prompt" aria-hidden="true">{{os_prompt}}</span> {{os_command}}</code>
+        <ui-button><button type="button" class="copy">Copy</button></ui-button>
+      </div>
+      <p class="hint">{{os_command_hint}}</p>
+      <p class="others">Also on {{os_others}}. Free and <a href="https://github.com/Ntarasiuk/glass">open source</a> (MIT).</p>
+    </section>
+
+    {{os_figure}}
+
+    <section>
+      <h2>Set up in a few minutes</h2>
+      <ol class="steps">
+{{os_setup}}
+      </ol>
+    </section>
+
+    <section class="highlights">
+      <h2>On {{os_name}}</h2>
+      <ul class="grid">
+{{os_highlights}}
+      </ul>
+    </section>
+
+    <section class="notes">
+      <h2>Good to know</h2>
+      <ul>
+{{os_notes}}
+      </ul>
+      <p class="hint">Everything else is in the <a href="/docs">documentation</a>.</p>
+    </section>
+
+    <section class="faq">
+      <h2>Questions</h2>
+{{os_faq}}
+    </section>
+  </main>
+
+  {{footer}}
+
+  <script src="/site.js" type="module"></script>
+</body>
+</html>

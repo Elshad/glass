@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { marked } from 'marked';
+import { HOST_PAGES } from './platforms.mjs';
 
 // Headings get ids (`## Connecting` → #connecting), so passages can be linked and quoted.
 marked.use({
@@ -263,6 +264,43 @@ for (const [name, dir] of [['features', 'public/features'], ['help', 'public/hel
   writeFileSync(`${dir}/index.html`, finish(readFileSync(`pages/${name}.html`, 'utf8'), lastModified(`pages/${name}.html`)));
 }
 
+// A page per host OS (/mac, /windows, /linux), from platforms.mjs, linked from the home page's badges.
+const platformTemplate = readFileSync('pages/platform.html', 'utf8');
+const platformModified = [lastModified('pages/platform.html'), lastModified('platforms.mjs')].sort().at(-1);
+const strip = (h) => h.replace(/<[^>]+>/g, '');
+for (const p of HOST_PAGES) {
+  const shot = existsSync(`public/os/${p.slug}.webp`) ? `/os/${p.slug}.webp` : null;
+  const fill = {
+    slug: p.slug,
+    name: esc(p.name),
+    title: esc(p.title),
+    description: esc(p.description),
+    lead: p.lead,
+    beta: p.beta ? '<span class="beta">Beta</span>' : '',
+    command: esc(p.command),
+    prompt: esc(p.prompt),
+    command_hint: p.commandHint,
+    og_image: `${SITE}${shot ?? '/og.png'}`,
+    others: HOST_PAGES.filter((o) => o !== p).map((o) => `<a href="/${o.slug}">${esc(o.name)}</a>`).join(' and '),
+    figure: shot ? `<figure><img src="${shot}" width="1600" height="1000" alt="Glass in a browser, controlling ${esc(p.name)}" loading="eager"><figcaption>${esc(p.name)}, in a browser through Glass.</figcaption></figure>` : '',
+    setup: p.setup.map(([t, d]) => `        <li><div><strong>${t}</strong><span>${d}</span></div></li>`).join('\n'),
+    highlights: p.highlights.map(([t, d]) => `        <li><strong>${t}</strong><span>${d}</span></li>`).join('\n'),
+    notes: p.notes.map((n) => `        <li>${n}</li>`).join('\n'),
+    faq: p.faq.map(([q, a]) => `      <h3>${q}</h3>\n      <p>${a}</p>`).join('\n'),
+    faq_ld: JSON.stringify({
+      '@type': 'FAQPage',
+      '@id': `${SITE}/${p.slug}#faq`,
+      mainEntity: p.faq.map(([q, a]) => ({ '@type': 'Question', name: strip(q), acceptedAnswer: { '@type': 'Answer', text: strip(a) } })),
+    }).replace(/</g, '\\u003c'),
+  };
+  const html = platformTemplate.replace(/\{\{os_(\w+)\}\}/g, (m, k) => {
+    if (!(k in fill)) throw new Error(`pages/platform.html: no value for ${m}`);
+    return fill[k];
+  });
+  mkdirSync(`public/${p.slug}`, { recursive: true });
+  writeFileSync(`public/${p.slug}/index.html`, finish(html, platformModified));
+}
+
 // Guides and comparisons, from guides/*.md: an article each, and an index at /guides.
 for (const g of guides) {
   const modified = lastModified(g.src);
@@ -435,6 +473,7 @@ const pages = [
   ['/', 'index.html'],
   ['/features', 'pages/features.html'],
   ['/help', 'pages/help.html'],
+  ...HOST_PAGES.map((p) => [`/${p.slug}`, 'platforms.mjs']),
   ['/docs', 'docs.md'],
   ['/changelog', '../CHANGELOG.md'],
   ...guides.map((g) => [g.path, g.src]),
@@ -497,7 +536,7 @@ for (const p of [...PLATFORMS, ...WINDOWS]) {
   }
 }
 
-console.log('built: index.html, features/, help/, computers/, guides/, vs/, changelog/, changelog.md, skill.md, llms.txt, llms-full.txt, docs.md, docs/index.html, index.md, sitemap.xml, app/, releases/');
+console.log('built: index.html, features/, help/, computers/, mac/, windows/, linux/, guides/, vs/, changelog/, changelog.md, skill.md, llms.txt, llms-full.txt, docs.md, docs/index.html, index.md, sitemap.xml, app/, releases/');
 
 /** YYYY-MM-DD of the first commit adding a file, if it's committed. */
 function firstCommitted(file) {
