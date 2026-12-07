@@ -15,6 +15,8 @@ test('defaults: Ctrl+Shift+F is fullscreen, Ctrl+Shift+H stats, nothing else', (
   assert.equal(keys.match(ev('KeyF', { ctrlKey: true })), undefined);
   assert.equal(keys.match(ev('KeyF', { ctrlKey: true, shiftKey: true, altKey: true })), undefined);
   assert.equal(keys.label('fullscreen'), '⌃⇧F');
+  // Pressing the combo: Shift going down (with Ctrl held) is not it yet.
+  assert.equal(keys.match(ev('ShiftLeft', { ctrlKey: true, shiftKey: true })), undefined);
 });
 
 test('rebinding moves the action, off frees the combo, and both persist', () => {

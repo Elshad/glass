@@ -54,7 +54,8 @@ export function createViewerKeys({ get, set }) {
       const key = physicalCode(e);
       for (const { id } of VIEWER_ACTIONS) {
         const codes = codesOf(id);
-        if (!codes || !codes.includes(key)) continue;
+        // The key itself, not a modifier of the combo going down on its way to it.
+        if (!codes || MODIFIERS.includes(key) || !codes.includes(key)) continue;
         if (MODIFIERS.every((m) => e[FLAGS[m]] === codes.includes(m))) return id;
       }
       return undefined;
