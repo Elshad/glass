@@ -438,6 +438,10 @@ footer.site nav { display: flex; flex-wrap: wrap; gap: 20px; }
   #feedback-form .row { flex-direction: column; }
   #feedback-form button { padding: 13px; }
 }
+@media (max-width: 420px) {
+  header.site nav { gap: 12px; }
+  header.site { gap: 10px; padding-inline: 12px 14px; }
+}
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; }

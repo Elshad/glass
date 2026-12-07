@@ -82,7 +82,7 @@ export const HOST_PAGES = [
     slug: 'linux',
     name: 'Linux',
     beta: true,
-    title: 'Remote desktop for Linux, Wayland or X11, in any browser',
+    title: 'Control your Linux desktop from any browser',
     description: 'Glass is a free, open-source remote desktop for Linux (beta): Wayland (Hyprland, GNOME, KDE) or X11 (XFCE, i3, xrdp), controlled from any browser.',
     lead: 'Glass runs on Linux x86_64 or ARM64 with glibc 2.39+, on Wayland (built on Hyprland and Omarchy, and works on GNOME and KDE) or X11 (XFCE, i3, xrdp). Control it from an iPad, a phone or any browser. Linux support is in beta.',
     shell: 'a terminal',
