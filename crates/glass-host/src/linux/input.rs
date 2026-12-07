@@ -336,6 +336,11 @@ impl crate::media::InputSink for Injector {
     fn set_displays(&mut self, displays: &[u32]) {
         Injector::set_displays(self, displays)
     }
+    /// X11 types any characters (spare keycodes); uinput only the layout's keys.
+    fn type_text(&mut self, text: &str) -> bool {
+        self.ensure_devices();
+        self.x11.as_mut().is_some_and(|x11| x11.type_text(text))
+    }
     fn move_on_display(&mut self, display: u32, x: f32, y: f32) {
         self.ensure_devices();
         self.layout = video::layout_rect();
