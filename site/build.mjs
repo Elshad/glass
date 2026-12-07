@@ -264,43 +264,6 @@ for (const [name, dir] of [['features', 'public/features'], ['help', 'public/hel
   writeFileSync(`${dir}/index.html`, finish(readFileSync(`pages/${name}.html`, 'utf8'), lastModified(`pages/${name}.html`)));
 }
 
-// A page per host OS (/mac, /windows, /linux), from platforms.mjs, linked from the home page's badges.
-const platformTemplate = readFileSync('pages/platform.html', 'utf8');
-const platformModified = [lastModified('pages/platform.html'), lastModified('platforms.mjs')].sort().at(-1);
-const strip = (h) => h.replace(/<[^>]+>/g, '');
-for (const p of HOST_PAGES) {
-  const shot = existsSync(`public/os/${p.slug}.webp`) ? `/os/${p.slug}.webp` : null;
-  const fill = {
-    slug: p.slug,
-    name: esc(p.name),
-    title: esc(p.title),
-    description: esc(p.description),
-    lead: p.lead,
-    beta: p.beta ? '<span class="beta">Beta</span>' : '',
-    command: esc(p.command),
-    prompt: esc(p.prompt),
-    command_hint: p.commandHint,
-    og_image: `${SITE}${shot ?? '/og.png'}`,
-    others: HOST_PAGES.filter((o) => o !== p).map((o) => `<a href="/${o.slug}">${esc(o.name)}</a>`).join(' and '),
-    figure: shot ? `<figure><img src="${shot}" width="1600" height="1000" alt="Glass in a browser, controlling ${esc(p.name)}" loading="eager"><figcaption>${esc(p.name)}, in a browser through Glass.</figcaption></figure>` : '',
-    setup: p.setup.map(([t, d]) => `        <li><div><strong>${t}</strong><span>${d}</span></div></li>`).join('\n'),
-    highlights: p.highlights.map(([t, d]) => `        <li><strong>${t}</strong><span>${d}</span></li>`).join('\n'),
-    notes: p.notes.map((n) => `        <li>${n}</li>`).join('\n'),
-    faq: p.faq.map(([q, a]) => `      <h3>${q}</h3>\n      <p>${a}</p>`).join('\n'),
-    faq_ld: JSON.stringify({
-      '@type': 'FAQPage',
-      '@id': `${SITE}/${p.slug}#faq`,
-      mainEntity: p.faq.map(([q, a]) => ({ '@type': 'Question', name: strip(q), acceptedAnswer: { '@type': 'Answer', text: strip(a) } })),
-    }).replace(/</g, '\\u003c'),
-  };
-  const html = platformTemplate.replace(/\{\{os_(\w+)\}\}/g, (m, k) => {
-    if (!(k in fill)) throw new Error(`pages/platform.html: no value for ${m}`);
-    return fill[k];
-  });
-  mkdirSync(`public/${p.slug}`, { recursive: true });
-  writeFileSync(`public/${p.slug}/index.html`, finish(html, platformModified));
-}
-
 // Guides and comparisons, from guides/*.md: an article each, and an index at /guides.
 for (const g of guides) {
   const modified = lastModified(g.src);
@@ -501,7 +464,8 @@ const PLATFORMS = ['darwin-universal', 'linux-x86_64', 'linux-aarch64'];
 // Windows ships zips (the installer's), and MSIs for managed installs; optional until
 // releases include them.
 const WINDOWS = ['windows-x86_64', 'windows-arm64'];
-const archives = (p) => (p.startsWith('windows-') ? ['zip', 'msi'] : ['tar.gz']);
+// The Mac DMG is optional until releases include it (notarized, from release.yml).
+const archives = (p) => (p.startsWith('windows-') ? ['zip', 'msi'] : p.startsWith('darwin-') ? ['tar.gz', 'dmg'] : ['tar.gz']);
 const missing = () => PLATFORMS.some((p) => !existsSync(`${dist}/glass-${version}-${p}.tar.gz`));
 if (missing()) {
   try {
@@ -534,6 +498,61 @@ for (const p of [...PLATFORMS, ...WINDOWS]) {
     const sum = createHash('sha256').update(readFileSync(release)).digest('hex');
     writeFileSync(`public/releases/${f}.sha256`, `${sum}  ${f}\n`);
   }
+}
+
+// A page per host OS (/mac, /windows, /linux), from platforms.mjs, linked from the home page's badges.
+const platformTemplate = readFileSync('pages/platform.html', 'utf8');
+const platformModified = [lastModified('pages/platform.html'), lastModified('platforms.mjs')].sort().at(-1);
+const strip = (h) => h.replace(/<[^>]+>/g, '');
+/** The release files a host page offers: always the `glass-latest-*` name, so a link never goes stale. */
+function downloadsFor(p) {
+  const items = p.downloads
+    .filter(([, platform, ext]) => existsSync(`${dist}/glass-${version}-${platform}.${ext}`))
+    .map(([label, platform, ext, note]) => {
+      const file = `glass-latest-${platform}.${ext}`;
+      return `        <li><a class="download" href="/releases/${file}" download data-os="${p.slug}" data-file="${platform}.${ext}"><strong>${label}</strong><span>${note}</span></a></li>`;
+    });
+  if (!items.length) return '';
+  return `<section class="downloads" aria-label="Downloads">
+      <h2>Download</h2>
+      <ul>
+${items.join('\n')}
+      </ul>
+      <p class="hint">Glass ${esc(version)} · <a href="/changelog">What's new</a> · <a href="https://github.com/Ntarasiuk/glass/releases/latest">All files and checksums</a></p>
+    </section>`;
+}
+for (const p of HOST_PAGES) {
+  const shot = existsSync(`public/os/${p.slug}.webp`) ? `/os/${p.slug}.webp` : null;
+  const fill = {
+    slug: p.slug,
+    name: esc(p.name),
+    title: esc(p.title),
+    description: esc(p.description),
+    lead: p.lead,
+    beta: p.beta ? '<span class="beta">Beta</span>' : '',
+    command: esc(p.command),
+    prompt: esc(p.prompt),
+    command_hint: p.commandHint,
+    downloads: downloadsFor(p),
+    og_image: `${SITE}${shot ?? '/og.png'}`,
+    others: HOST_PAGES.filter((o) => o !== p).map((o) => `<a href="/${o.slug}">${esc(o.name)}</a>`).join(' and '),
+    figure: shot ? `<figure><img src="${shot}" width="1600" height="1000" alt="Glass in a browser, controlling ${esc(p.name)}" loading="eager"><figcaption>${esc(p.name)}, in a browser through Glass.</figcaption></figure>` : '',
+    setup: p.setup.map(([t, d]) => `        <li><div><strong>${t}</strong><span>${d}</span></div></li>`).join('\n'),
+    highlights: p.highlights.map(([t, d]) => `        <li><strong>${t}</strong><span>${d}</span></li>`).join('\n'),
+    notes: p.notes.map((n) => `        <li>${n}</li>`).join('\n'),
+    faq: p.faq.map(([q, a]) => `      <h3>${q}</h3>\n      <p>${a}</p>`).join('\n'),
+    faq_ld: JSON.stringify({
+      '@type': 'FAQPage',
+      '@id': `${SITE}/${p.slug}#faq`,
+      mainEntity: p.faq.map(([q, a]) => ({ '@type': 'Question', name: strip(q), acceptedAnswer: { '@type': 'Answer', text: strip(a) } })),
+    }).replace(/</g, '\\u003c'),
+  };
+  const html = platformTemplate.replace(/\{\{os_(\w+)\}\}/g, (m, k) => {
+    if (!(k in fill)) throw new Error(`pages/platform.html: no value for ${m}`);
+    return fill[k];
+  });
+  mkdirSync(`public/${p.slug}`, { recursive: true });
+  writeFileSync(`public/${p.slug}/index.html`, finish(html, platformModified));
 }
 
 console.log('built: index.html, features/, help/, computers/, mac/, windows/, linux/, guides/, vs/, changelog/, changelog.md, skill.md, llms.txt, llms-full.txt, docs.md, docs/index.html, index.md, sitemap.xml, app/, releases/');

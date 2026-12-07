@@ -75,6 +75,14 @@
     .os-page .faq h3 { margin: 22px 0 6px; font: 650 18px var(--display); }
     .os-page .faq p { margin: 0; }
     .os-page code { overflow-wrap: anywhere; }
+    .os-page .downloads { max-width: 1100px; }
+    .os-page .downloads ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+    .os-page .download { display: grid; gap: 4px; height: 100%; box-sizing: border-box; padding: 16px 18px; border-radius: 16px; border: 1px solid var(--line); background: rgb(255 255 255 / 0.04); color: inherit; text-decoration: none; transition: border-color 0.15s ease, background 0.15s ease; }
+    .os-page .download:hover, .os-page .download:focus-visible { border-color: var(--accent); background: rgb(92 178 255 / 0.08); }
+    .os-page .download strong { font: 650 16px var(--display); }
+    .os-page .download strong::before { content: "↓ "; color: var(--accent); }
+    .os-page .download span { color: var(--text-dim); font-size: 14px; }
+    .os-page .downloads .hint a { color: var(--text-dim); }
   </style>
 </head>
 <body>
@@ -100,6 +108,8 @@
       <p class="hint">{{os_command_hint}}</p>
       <p class="others">Also on {{os_others}}. Free and <a href="https://github.com/Ntarasiuk/glass">open source</a> (MIT).</p>
     </section>
+
+    {{os_downloads}}
 
     {{os_figure}}
 
@@ -134,5 +144,12 @@
   {{footer}}
 
   <script src="/site.js" type="module"></script>
+  <script>
+    // Which button was pressed, next to the page view. The Worker counts the download itself (and installs and updates).
+    document.addEventListener('click', (e) => {
+      const a = e.target.closest('a.download');
+      if (a) window.agentlens?.track('download_click', { os: a.dataset.os, file: a.dataset.file });
+    });
+  </script>
 </body>
 </html>
