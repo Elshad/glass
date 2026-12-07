@@ -293,7 +293,7 @@ fn show_menu(hwnd: HWND) {
         }
         separator();
         add(OPEN_BROWSER, "Open in browser", false, link.is_some());
-        add(COPY_LINK, "Copy link", false, link.is_some());
+        add(COPY_LINK, "Copy address", false, link.is_some());
         separator();
         add(DISCONNECT_ALL, "Disconnect everyone", false, !list.is_empty());
         // What a policy manages shows, greyed out.

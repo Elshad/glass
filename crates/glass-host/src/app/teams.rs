@@ -34,10 +34,12 @@ impl GlassApp {
             ui::row(
                 "Signed-in people may",
                 "Unless an access rule below says otherwise.",
-                segmented(
+                ui::segmented(
                     "oidc-scope",
+                    "Signed-in people may",
                     &["Use it", "Only watch"],
                     usize::from(s.oidc_view_only),
+                    snap.policy.locked("oidc-scope"),
                     |i, window, cx| act(window, cx, move || actions::set_setting("oidc-scope", if i == 1 { "view-only" } else { "full" })),
                     cx,
                 ),
@@ -66,7 +68,7 @@ impl GlassApp {
                     theme.primary,
                     r.matcher.clone(),
                     format!("{} · signed in for {grant}{}", r.scope.describe(), if snap.rules_implicit { " · from Who may sign in" } else { "" }),
-                    Button::new(("rm-rule", i)).small().ghost().icon(I::Trash).on_click(move |_, window, cx| act(window, cx, move || actions::remove_rule(i))),
+                    ui::icon_button(("rm-rule", i), I::Trash, format!("Remove the rule for {}", r.matcher)).on_click(move |_, window, cx| act(window, cx, move || actions::remove_rule(i))),
                     cx,
                 )
             })
@@ -147,7 +149,7 @@ impl GlassApp {
                 .bg(theme.primary.opacity(0.06))
                 .child(div().flex_1().text_xs().text_color(theme.muted_foreground).child("Shown once. Paste it into your identity provider now."))
                 .child(ui::mono(t).px_2().py_1().rounded(px(6.)).bg(theme.background))
-                .child(Button::new("copy-scim").small().icon(I::Copy).on_click(cx.listener(move |this, _, window, cx| {
+                .child(Button::new("copy-scim").small().icon(I::Copy).accessibility_label("Copy the token").tooltip("Copy the token").on_click(cx.listener(move |this, _, window, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
                     this.new_scim = None;
                     super::toast(window, cx, Ok("Token copied.".into()));
@@ -170,42 +172,15 @@ impl GlassApp {
         ];
 
         ui::page("Teams & SSO", "Let colleagues sign in with your company's accounts, with rules for what they may do.", cx)
+            // It lives under Settings › Advanced.
+            .child(h_flex().child(Button::new("back-settings").small().ghost().icon(I::ChevronLeft).label("Settings").on_click(cx.listener(|this, _, _, cx| {
+                this.show_advanced = true;
+                this.go(super::Page::Settings, cx);
+            }))))
             .child(ui::section("Single sign-on", sso, cx))
             .child(ui::section("Access rules", rules, cx))
             .child(ui::section("Directory (LDAP)", ldap, cx))
             .child(ui::section("Provisioning", provisioning, cx))
             .child(ui::section("Device posture", posture, cx))
     }
-}
-
-/// A row of mutually exclusive choices.
-pub fn segmented(
-    id: &'static str,
-    labels: &[&'static str],
-    selected: usize,
-    on: impl Fn(usize, &mut Window, &mut App) + 'static,
-    cx: &App,
-) -> impl IntoElement {
-    let theme = cx.theme();
-    let on = std::rc::Rc::new(on);
-    h_flex().gap_1().p_0p5().rounded(px(9.)).bg(theme.secondary_hover).children(labels.iter().enumerate().map(|(i, label)| {
-        let active = i == selected;
-        let on = on.clone();
-        div()
-            .id((id, i))
-            .px_3()
-            .py_1()
-            .rounded(px(7.))
-            .text_xs()
-            .font_weight(FontWeight::MEDIUM)
-            .cursor_pointer()
-            .when(active, |d| d.bg(theme.background).shadow_sm())
-            .when(!active, |d| d.text_color(theme.muted_foreground))
-            .child(*label)
-            .on_click(move |_, window, cx| {
-                if !active {
-                    on(i, window, cx)
-                }
-            })
-    }))
 }

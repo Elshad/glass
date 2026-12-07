@@ -9,7 +9,7 @@
 //! - Otherwise it runs a host of its own in a temporary config (token, keys, settings,
 //!   logs) that's deleted when it stops.
 //! - That host is the ordinary one, started in the session's config dir with remote access
-//!   on (WebRTC through the introducer, like `glass link --anywhere`) and asking before
+//!   on (WebRTC through the introducer, like `glass link`) and asking before
 //!   anyone connects. On macOS it runs as a short-lived launchd job, so macOS asks for
 //!   Screen Recording and Accessibility for Glass itself, not for the Terminal it was typed
 //!   in; the job is removed when the session ends.

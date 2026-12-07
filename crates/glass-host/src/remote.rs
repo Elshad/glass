@@ -291,7 +291,7 @@ pub fn b64url_decode(s: &str) -> Option<Vec<u8>> {
 
 // ---- On/off ----
 
-/// Remote access is opt-in: `glass link --anywhere` turns it on, `glass remote off` off.
+/// Remote access is opt-in: `glass link` turns it on, `glass remote off` off.
 /// A policy can decide instead.
 pub fn enabled() -> bool {
     crate::policy::load().flag("remote").unwrap_or_else(|| dir().join("enabled").exists())

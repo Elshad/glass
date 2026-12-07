@@ -390,7 +390,7 @@ fn menu(
     let open = item(mtm, "Open in browser", Some(sel!(openInBrowser:)), target);
     open.setEnabled(has_link);
     menu.addItem(&open);
-    let copy = item(mtm, "Copy link", Some(sel!(copyLink:)), target);
+    let copy = item(mtm, "Copy address", Some(sel!(copyLink:)), target);
     copy.setEnabled(has_link);
     menu.addItem(&copy);
     menu.addItem(&NSMenuItem::separatorItem(mtm));

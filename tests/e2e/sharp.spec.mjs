@@ -47,7 +47,7 @@ it('sharp text sends the display at full size, and auto sizing comes back after'
 });
 
 it('a view-only guest cannot turn it on', async ({ browser, host }) => {
-  const made = JSON.parse(host.cli('link', '--json', '--view-only'));
+  const made = JSON.parse(host.cli('link', '--tailnet', '--json', '--view-only'));
   const code = made.url.match(/#l=([0-9a-f]{32})$/)[1];
   const page = await (await browser.newContext()).newPage();
   await page.goto(`${host.base}/#l=${code}`);

@@ -118,7 +118,7 @@ JSON also has decoded frames a second (repeats included), marker misreads
 ### The WebRTC path
 
 `--path rtc` runs the remote-access path the way `tests/e2e/remote.spec.mjs` does: a local
-introducer (`wrangler dev`), `glass link --anywhere`, and video over the WebRTC data
+introducer (`wrangler dev`), `glass link`, and video over the WebRTC data
 channel (`GLASS_REMOTE_RTP=0`, `glass.rtp` = 0), which is what browsers without WebRTC
 video tracks, Teslas among them, get. The test host binds its peer connection to one UDP
 port (`GLASS_TEST_RTC_PORT`, test mode only) so `--shaper kernel` can shape just that.

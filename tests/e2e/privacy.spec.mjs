@@ -49,7 +49,7 @@ it('restarts Glass or the computer after confirming, and says so', async ({ page
 });
 
 it("doesn't offer the computer menu to guests", async ({ browser, host }) => {
-  const made = JSON.parse(host.cli('link', '--json', '--for', '1h'));
+  const made = JSON.parse(host.cli('link', '--tailnet', '--json', '--for', '1h'));
   const code = made.url.match(/#l=([0-9a-f]{32})$/)[1];
   const context = await browser.newContext();
   const guest = await context.newPage();

@@ -346,9 +346,15 @@ pub fn saved(heard: &[String]) -> (Vec<crate::viewer::saved::Computer>, std::col
 }
 
 /// "in 3 h", "in 6 days".
+/// Time left, rounded the way people say it: "40 min left", "5 hours left", "26 days left".
 pub fn until(unix: u64) -> String {
     let left = unix.saturating_sub(access::now());
-    format!("{} left", access::describe(Duration::from_secs(left)))
+    let plural = |n: u64, one: &str| if n == 1 { format!("1 {one} left") } else { format!("{n} {one}s left") };
+    match left {
+        0..3600 => format!("{} min left", left.div_ceil(60).max(1)),
+        3600..172_800 => plural(left.div_ceil(3600), "hour"),
+        _ => plural(left / 86_400, "day"),
+    }
 }
 
 /// "Today 14:02", "Mon 9:15", "12 Oct".

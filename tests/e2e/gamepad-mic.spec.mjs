@@ -79,7 +79,7 @@ test.describe('controllers', () => {
     await expect
       .poll(() => {
         try {
-          url = JSON.parse(host.cli('link', '--json', '--view-only')).url;
+          url = JSON.parse(host.cli('link', '--tailnet', '--json', '--view-only')).url;
           return true;
         } catch {
           return false;

@@ -184,7 +184,7 @@ test.describe('magic links', () => {
     await open(page, host);
     await page.waitForTimeout(1500); // the host has written its status, which `glass link` reads
     const env = { ...process.env, GLASS_CONFIG_DIR: host.configDir };
-    const made = JSON.parse(execFileSync(BINARY, ['link', '--json', '--for', '1h'], { env }).toString());
+    const made = JSON.parse(execFileSync(BINARY, ['link', '--tailnet', '--json', '--for', '1h'], { env }).toString());
     expect(made.summary).toBe('Works on one device, within 15 minutes. Gives that device 1 hour of access (full control).');
     const code = made.url.match(/#l=([0-9a-f]{32})$/)[1];
     const link = `${host.base}/#l=${code}`;
@@ -228,7 +228,7 @@ test.describe('magic links', () => {
     const page = await (await browser.newContext()).newPage();
     await page.goto(`${host.base}/config.json`); // host is up and has written its status
     await page.waitForTimeout(1500);
-    const out = execFileSync(BINARY, ['link', '--for', '2h'], { env: { ...process.env, GLASS_CONFIG_DIR: host.configDir } }).toString();
+    const out = execFileSync(BINARY, ['link', '--tailnet', '--for', '2h'], { env: { ...process.env, GLASS_CONFIG_DIR: host.configDir } }).toString();
     expect(out).toContain('Gives that device 2 hours of access');
     const code = out.match(/#l=([0-9a-f]{32})/)[1];
     await page.goto(`${host.base}/#l=${code}`);

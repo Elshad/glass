@@ -288,9 +288,12 @@ enum Command {
         /// Print JSON ({url, link_expires, grant_secs, summary}) for scripts and agents.
         #[arg(long)]
         json: bool,
-        /// A link that works from anywhere, not just your tailnet (over WebRTC; turns on
-        /// remote access).
+        /// Only for devices on your tailnet, at this computer's own address. Without it the
+        /// link works from any network (over WebRTC, end-to-end encrypted; turns on remote access).
         #[arg(long)]
+        tailnet: bool,
+        /// The default now; kept so older scripts still work.
+        #[arg(long, hide = true, conflicts_with = "tailnet")]
         anywhere: bool,
     },
     /// Remote access from outside your tailnet (WebRTC via glassdesk.dev): on, off or status.
@@ -735,13 +738,13 @@ fn remote_cli(action: &str) -> Result<()> {
         "on" => {
             remote::set_enabled(true)?;
             support::owner_chose_remote();
-            println!("Remote access is on. Make a link with: glass link --anywhere");
+            println!("Remote access is on. Make a link with: glass link");
         }
         "off" => {
             remote::set_enabled(false)?;
             support::owner_chose_remote();
             println!(
-                "Remote access is off. Links made with --anywhere stop working within seconds; tailnet access is unaffected."
+                "Remote access is off. Links from any network stop working within seconds; tailnet access is unaffected."
             );
         }
         _ => println!(
@@ -749,7 +752,7 @@ fn remote_cli(action: &str) -> Result<()> {
             if remote::enabled() {
                 "on (glass remote off to stop)"
             } else {
-                "off (glass remote on, or glass link --anywhere)"
+                "off (glass remote on, or glass link)"
             }
         ),
     }
@@ -1101,7 +1104,7 @@ async fn async_main(args: Args) -> Result<()> {
         Some(Command::Link {
             grant,
             json,
-            anywhere,
+            tailnet,
             view_only,
             no_files,
             no_clipboard,
@@ -1111,7 +1114,7 @@ async fn async_main(args: Args) -> Result<()> {
         }) => print_link(
             *grant,
             *json,
-            *anywhere,
+            !*tailnet,
             access::Scope {
                 view_only: *view_only,
                 files: !*no_files,
@@ -1370,7 +1373,7 @@ fn print_status() -> Result<()> {
             println!("  screen recording: {}", yes_no(s.screen_recording));
             println!("  accessibility:    {}", yes_no(s.accessibility));
             let remote = match s.remote.as_str() {
-                "ready" => "ready (glass link --anywhere makes a link)",
+                "ready" => "ready (glass link makes a link)",
                 "connecting" => "connecting to glassdesk.dev…",
                 _ => "off (glass remote on)",
             };

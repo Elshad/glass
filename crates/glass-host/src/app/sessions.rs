@@ -1,5 +1,5 @@
 //! Connected: who's viewing now (end any of them), who's waiting to be let in, a message
-//! to everyone, and the privacy screen.
+//! to everyone, the privacy screen, and who connected recently.
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
@@ -10,6 +10,9 @@ use gpui_kit::*;
 
 use super::ui::{self, I};
 use super::{GlassApp, act, actions};
+
+/// How many past sessions Connected lists; the full history opens as a file.
+const RECENT: usize = 30;
 
 impl GlassApp {
     pub(super) fn sessions(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -123,7 +126,7 @@ impl GlassApp {
             ui::row(
                 "Privacy screen",
                 ui::managed("Blank this screen and block its keyboard and mouse until everyone leaves.", snap.policy.locked("privacy")),
-                Switch::new("privacy-now").checked(snap.privacy).disabled(!live || snap.policy.locked("privacy")).on_click(|on: &bool, window, cx| {
+                Switch::new("privacy-now").accessibility_label("Privacy screen").checked(snap.privacy).disabled(!live || snap.policy.locked("privacy")).on_click(|on: &bool, window, cx| {
                     let on = *on;
                     act(window, cx, move || actions::privacy(on))
                 }),
@@ -131,7 +134,12 @@ impl GlassApp {
             ),
         ];
 
-        ui::page("Connected", "Who's viewing this computer, and who's asking to.", cx)
+        let mut recent: Vec<AnyElement> = snap.log.iter().take(RECENT).map(|e| super::history::entry_row(e, cx)).collect();
+        if recent.is_empty() {
+            recent.push(ui::note("No connections yet.", cx));
+        }
+
+        ui::page("Connected", "Who's viewing this computer, who's asking to, and who was here.", cx)
             .when(!snap.pending.is_empty() || snap.settings.ask_guests || snap.settings.ask_everyone, |d| {
                 d.child(ui::section("Waiting to connect", waiting, cx))
             })
@@ -149,6 +157,13 @@ impl GlassApp {
                 }),
             )
             .child(ui::section("Messages", tools, cx))
+            .child(ui::section("Recent", recent, cx).child(
+                h_flex().justify_end().child(
+                    Button::new("open-log").small().ghost().icon(I::FileText).label("Open the full history").on_click(|_, _, _| {
+                        actions::open(&crate::connlog::path().display().to_string())
+                    }),
+                ),
+            ))
             .when(!snap.running(), |d| d.child(ui::note("Glass isn't running, so nobody can connect.", cx)))
     }
 }

@@ -90,7 +90,7 @@ it('is not offered to guests', async ({ browser, host }) => {
   let made;
   for (let i = 0; i < 30 && !made; i++) {
     try {
-      made = JSON.parse(host.cli('link', '--json', '--for', '1h'));
+      made = JSON.parse(host.cli('link', '--tailnet', '--json', '--for', '1h'));
     } catch {
       await new Promise((r) => setTimeout(r, 200));
     }

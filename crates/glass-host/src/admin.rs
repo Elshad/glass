@@ -111,6 +111,11 @@ async fn state(peer: Peer, headers: HeaderMap) -> Response<Body> {
         "settings": settings,
         "groups": load_groups().groups,
         "version": env!("CARGO_PKG_VERSION"),
+        "name": crate::support::computer_name(),
+        // Links work from any network while this is on (`glass config` doesn't hold it).
+        "remote": crate::remote::enabled(),
+        // On a tailnet with HTTPS: links can be kept to it, and its members let in.
+        "on_tailnet": crate::status::current().and_then(|s| s.url).is_some_and(|u| u.starts_with("https://")),
     }))
     .into_response()
 }
@@ -276,6 +281,19 @@ async fn put_setting(peer: Peer, headers: HeaderMap, Json(r): Json<SettingReq>) 
     if let Err(resp) = owner(&peer, &headers).await {
         return resp;
     }
+    // Reach from anywhere lives with the remote-access keys, not in settings.json.
+    if r.key == "remote" {
+        let on = match r.value.as_str() {
+            "on" => true,
+            "off" => false,
+            _ => return bad("remote is on or off"),
+        };
+        if let Err(e) = crate::remote::set_enabled(on) {
+            return bad(format!("{e:#}"));
+        }
+        crate::support::owner_chose_remote();
+        return Json(json!({ "key": "remote", "value": r.value })).into_response();
+    }
     let mut s = crate::settings::load();
     if let Err(e) = s.set(&r.key, &r.value) {
         return bad(format!("{e:#}"));
@@ -325,18 +343,26 @@ async fn link(peer: Peer, headers: HeaderMap, Json(r): Json<LinkReq>) -> Respons
 }
 
 #[derive(Deserialize)]
-struct IdReq {
-    id: String,
+struct RevokeReq {
+    /// One device's pass; without it, every pass and unused link.
+    #[serde(default)]
+    id: Option<String>,
 }
 
-async fn revoke(peer: Peer, headers: HeaderMap, Json(r): Json<IdReq>) -> Response<Body> {
+async fn revoke(peer: Peer, headers: HeaderMap, Json(r): Json<RevokeReq>) -> Response<Body> {
     if let Err(resp) = owner(&peer, &headers).await {
         return resp;
     }
     let access = crate::server::shared()
         .map(|s| crate::access::file_for(&s.token_file))
         .unwrap_or_else(|| crate::access::file_for(&crate::default_token_file()));
-    match crate::access::revoke(&access, &r.id) {
+    let Some(id) = r.id else {
+        return match crate::access::revoke_all(&access) {
+            Ok(n) => Json(json!({ "revoked": n })).into_response(),
+            Err(e) => bad(format!("{e:#}")),
+        };
+    };
+    match crate::access::revoke(&access, &id) {
         Ok(true) => Json(json!({ "revoked": 1 })).into_response(),
         Ok(false) => bad("no single device matches that id"),
         Err(e) => bad(format!("{e:#}")),

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <link rel="icon" href="../icon.svg">
-  <title>Glass console</title>
+  <title>Glass</title>
   <link rel="stylesheet" href="../vendor/ui-sdk/web.css">
   <script type="module" src="../vendor/ui-sdk/web.js"></script>
   <style>
@@ -44,28 +44,29 @@
       --ui-shadow: var(--shadow);
     }
     html, body { margin: 0; background: radial-gradient(1200px 600px at 80% -10%, var(--glow), transparent), var(--bg); min-height: 100%; }
-    body { font: 14px/1.45 var(--font); color: var(--text); -webkit-font-smoothing: antialiased; padding: max(20px, env(safe-area-inset-top)) 20px 40px; }
-    main { max-width: 1040px; margin: 0 auto; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
-    header { max-width: 1040px; margin: 0 auto 18px; display: flex; align-items: baseline; gap: 12px; }
-    header h1 { font-size: 22px; letter-spacing: -0.02em; margin: 0; }
-    header .meta { color: var(--text-dim); font-size: 13px; }
-    #denied { max-width: 1040px; margin: 0 auto 16px; }
+    body { font: 14px/1.45 var(--font); color: var(--text); -webkit-font-smoothing: antialiased; padding: max(20px, env(safe-area-inset-top)) 16px 48px; }
+    header, main, #denied { max-width: 720px; margin-inline: auto; }
+    header { margin-bottom: 20px; }
+    header h1 { font-size: 24px; letter-spacing: -0.02em; margin: 0; }
+    header .meta { color: var(--text-dim); font-size: 13px; margin: 2px 0 0; }
+    main { display: grid; gap: 16px; }
     section {
       background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); border-radius: var(--radius);
       -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4);
-      padding: 16px 18px; display: grid; gap: 10px; align-content: start; min-width: 0;
+      padding: 18px 20px; display: grid; gap: 14px; align-content: start; min-width: 0;
     }
-    section.wide { grid-column: 1 / -1; }
-    h2 { font-size: 15px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
-    .dim { color: var(--text-dim); font-size: 13px; }
+    h2 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+    h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin: 6px 0 0; font-weight: 600; }
+    .dim { color: var(--text-dim); font-size: 13px; margin: 0; }
     ul.rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-    ul.rows li { display: flex; align-items: center; gap: 8px 10px; padding: 6px 10px; border-radius: var(--radius-sm); min-height: 32px; }
+    ul.rows li { display: flex; align-items: center; gap: 8px 10px; padding: 6px 10px; margin-inline: -10px; border-radius: var(--radius-sm); min-height: 34px; }
     ul.rows li:hover { background: var(--surface-hover); }
     ul.rows li .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-    @media (max-width: 600px) { ul.rows li { flex-wrap: wrap; } ul.rows li .grow { flex-basis: 100%; } }
-    ul.rows li .tag { font-size: 12px; color: var(--text-dim); white-space: nowrap; }
-    .group-head { display: flex; align-items: center; gap: 6px; margin: 8px 10px 2px; }
-    h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin: 0; font-weight: 600; }
+    ul.rows li .tag { display: block; font-size: 12px; color: var(--text-dim); }
+    ul.rows li.dim:hover { background: none; }
+    @media (max-width: 560px) { ul.rows li { flex-wrap: wrap; } ul.rows li .grow { flex-basis: 100%; } }
+    .group-head { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+    .group-head h3 { margin: 0; }
     .group-head [data-slot="menu-trigger"] { height: 24px; width: 24px; border-color: transparent; background: transparent; color: var(--text-dim); }
     .group-head [data-slot="menu-trigger"]:hover, .group-head [data-slot="menu-trigger"][data-open] { background: var(--surface-hover); color: var(--text); }
     .group-head svg { width: 16px; height: 16px; }
@@ -76,24 +77,46 @@
     [data-slot="button"][data-variant="solid"] { font-weight: 650; }
     a[data-slot="button"] { text-decoration: none; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-    [data-slot="select-trigger"] { min-width: 8.5em; }
+    [data-slot="select-trigger"] { min-width: 9em; }
     [data-slot="input"] { min-width: 0; }
+
+    /* One setting per row: what it is on the left, its control on the right. */
+    .setting[data-slot="field"] { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 0; border-top: 1px solid var(--border); }
+    .setting > .stack { display: grid; gap: 2px; min-width: 0; flex: 1 1 16em; }
+    .setting [data-slot="field-label"] { font-weight: 500; color: var(--text); }
+    .setting [data-slot="field-description"] { font-size: 12.5px; }
+    .setting > ui-input { flex: 1 1 14em; max-width: 22em; display: flex; }
+    .setting > ui-input > input { flex: 1; width: 100%; box-sizing: border-box; }
+    @media (max-width: 560px) { .setting[data-slot="field"] { flex-wrap: wrap; } .setting > ui-input { max-width: none; } }
+    .settings { display: grid; }
+    .settings > .setting:first-child { border-top: 0; }
+
+    .invite { display: grid; gap: 14px; }
+    .invite-row { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; }
+    .invite-row > ui-field { flex: 0 0 auto; }
+    .made { display: grid; grid-template-columns: 132px 1fr; gap: 16px; align-items: center; padding: 14px; border-radius: var(--radius-sm); background: var(--surface-hover); }
+    .made svg { width: 132px; height: 132px; border-radius: 6px; background: #fff; }
+    .made .stack { display: grid; gap: 8px; min-width: 0; justify-items: start; }
+    .made code { font: 12.5px var(--mono); overflow-wrap: anywhere; -webkit-user-select: all; user-select: all; }
+    @media (max-width: 480px) { .made { grid-template-columns: 1fr; justify-items: center; } }
+
+    ui-collapsible { display: grid; gap: 4px; }
+    [data-slot="collapsible-trigger"] { color: var(--accent); font-weight: 550; gap: 6px; }
+    [data-slot="collapsible-trigger"] .chev { width: 14px; height: 14px; transition: transform 0.15s; }
+    [data-slot="collapsible-trigger"][aria-expanded="true"] .chev { transform: rotate(90deg); }
+    ui-collapsible-panel { color: var(--text); display: grid; gap: 10px; }
+    .setting > ui-select { flex: none; }
+    :is(#teams, #history) > ui-collapsible > ui-collapsible-trigger [data-slot="collapsible-trigger"], :is(#teams, #history) > ui-collapsible > [data-slot="collapsible-trigger"] { font-size: 17px; font-weight: 650; color: var(--text); letter-spacing: -0.01em; }
+
     .form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
     .form > ui-input { flex: 1 1 14em; display: flex; }
     .form > ui-input > input { flex: 1; }
-    .made { display: grid; grid-template-columns: 120px 1fr; gap: 12px; align-items: center; }
-    .made svg { width: 120px; height: 120px; border-radius: 6px; }
-    .made code { font: 12px var(--mono); overflow-wrap: anywhere; -webkit-user-select: all; user-select: all; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    td { padding: 6px 8px; border-top: 1px solid var(--border); vertical-align: middle; }
-    td.key { font: 12.5px var(--mono); white-space: nowrap; }
-    td ui-input { display: flex; }
-    td ui-input > input { flex: 1; width: 100%; box-sizing: border-box; }
+    .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
     pre.log { margin: 0; max-height: 320px; overflow: auto; font: 12px/1.6 var(--mono); color: var(--text-dim); white-space: pre-wrap; }
-    .error { color: var(--bad); font-size: 13px; }
+    .error { color: var(--bad); font-size: 13px; margin: 0; }
     :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) { display: grid; gap: 14px; width: min(360px, calc(100vw - 32px)); padding: 18px; border-radius: var(--radius); }
     :is([data-slot="dialog-title"], [data-slot="alert-dialog-title"]) { font-size: 15px; font-weight: 650; }
-    .stack { display: grid; gap: 14px; }
+    .dialog-form { display: grid; gap: 14px; }
     .actions { display: flex; justify-content: flex-end; gap: 8px; }
     .hidden { display: none !important; }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
@@ -101,77 +124,130 @@
 </head>
 <body>
   <header>
-    <h1>Glass console</h1>
-    <span class="meta" id="version"></span>
+    <h1 id="title">Glass</h1>
+    <p class="meta" id="version"></p>
   </header>
-  <p id="denied" class="hidden">This console is for the computer's owner. Open it from the viewer's Computer menu, or from one of your own tailnet devices.</p>
+  <p id="denied" class="hidden">This page is for the computer's owner. Open it from the viewer's Computer menu, or from one of your own Tailscale devices.</p>
   <main id="console" class="hidden">
-    <section id="people">
-      <h2>Connected now</h2>
+    <section id="now">
+      <h2>Right now</h2>
       <ul class="rows" id="viewers"></ul>
-      <h2>Waiting to be let in</h2>
-      <ul class="rows" id="pending"></ul>
+      <div id="waiting" class="hidden">
+        <h3>Waiting to be let in</h3>
+        <ul class="rows" id="pending"></ul>
+      </div>
     </section>
-    <section id="links">
-      <h2>New link</h2>
-      <form class="form" id="link-form">
-        <label><ui-checkbox name="view_only"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> View only</label>
-        <label><ui-checkbox name="no_files"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> No files</label>
-        <label><ui-checkbox name="no_clipboard"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> No clipboard</label>
-        <label><ui-checkbox name="ask"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> Ask first</label>
-        <label><ui-checkbox name="passkey"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> Passkey</label>
-        <ui-select name="duration" default-value="24h">
-          <ui-select-trigger><button aria-label="Access lasts"><ui-select-value></ui-select-value></button></ui-select-trigger>
-          <ui-select-content hidden>
-            <ui-select-item value="1h">1 hour<ui-select-item-indicator></ui-select-item-indicator></ui-select-item>
-            <ui-select-item value="24h">24 hours<ui-select-item-indicator></ui-select-item-indicator></ui-select-item>
-            <ui-select-item value="7d">7 days<ui-select-item-indicator></ui-select-item-indicator></ui-select-item>
-            <ui-select-item value="30d">30 days<ui-select-item-indicator></ui-select-item-indicator></ui-select-item>
-          </ui-select-content>
-        </ui-select>
-        <label><ui-checkbox name="anywhere"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> From anywhere</label>
-        <ui-button><button type="submit" data-variant="solid">Make link</button></ui-button>
+
+    <section id="invite">
+      <h2>Invite someone</h2>
+      <p class="dim">Make a link and send it. Whoever opens it gets in, until it runs out or you take it back.</p>
+      <form class="invite" id="link-form">
+        <div class="invite-row">
+          <ui-field>
+            <ui-field-label>They can</ui-field-label>
+            <ui-segmented-control id="link-control" default-value="use">
+              <ui-segmented-control-indicator></ui-segmented-control-indicator>
+              <ui-segmented-control-item value="use">Use it</ui-segmented-control-item>
+              <ui-segmented-control-item value="watch">Only watch</ui-segmented-control-item>
+            </ui-segmented-control>
+          </ui-field>
+          <ui-field>
+            <ui-field-label>For</ui-field-label>
+            <ui-select id="link-duration" default-value="24h">
+              <ui-select-trigger><button type="button"><ui-select-value></ui-select-value></button></ui-select-trigger>
+              <ui-select-content hidden>
+                <ui-select-item value="30m">30 minutes<ui-select-item-indicator></ui-select-item-indicator></ui-select-item>
+                <ui-select-item value="1h">1 hour<ui-select-item-indicator></ui-select-item-indicator></ui-select-item>
+                <ui-select-item value="24h">1 day<ui-select-item-indicator></ui-select-item-indicator></ui-select-item>
+                <ui-select-item value="7d">1 week<ui-select-item-indicator></ui-select-item-indicator></ui-select-item>
+                <ui-select-item value="30d">30 days<ui-select-item-indicator></ui-select-item-indicator></ui-select-item>
+              </ui-select-content>
+            </ui-select>
+          </ui-field>
+        </div>
+        <ui-collapsible>
+          <ui-collapsible-trigger><button type="button"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>More options</button></ui-collapsible-trigger>
+          <ui-collapsible-panel hidden>
+            <div class="settings" id="link-options"></div>
+          </ui-collapsible-panel>
+        </ui-collapsible>
+        <div><ui-button><button type="submit" data-variant="solid">Create link</button></ui-button></div>
       </form>
-      <div class="made hidden" id="made"><div id="qr"></div><div><code id="made-url"></code><p class="dim" id="made-summary"></p></div></div>
-      <h2>Devices with links</h2>
+      <div class="made hidden" id="made">
+        <div id="qr"></div>
+        <div class="stack">
+          <code id="made-url"></code>
+          <p class="dim" id="made-summary"></p>
+          <span id="made-copy"></span>
+        </div>
+      </div>
+      <div class="head">
+        <h3>Who has a link</h3>
+        <span id="cut-off"></span>
+      </div>
       <ul class="rows" id="passes"></ul>
     </section>
-    <section id="book" class="wide">
-      <h2>Address book</h2>
-      <p class="dim">Your tailnet machines, in your own groups. The groups also show in the viewer's machines menu.</p>
+
+    <section id="settings-section">
+      <h2>Settings</h2>
+      <div class="settings" id="settings"></div>
+      <ui-collapsible>
+        <ui-collapsible-trigger><button type="button"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>Advanced</button></ui-collapsible-trigger>
+        <ui-collapsible-panel hidden>
+          <div class="settings" id="advanced"></div>
+        </ui-collapsible-panel>
+      </ui-collapsible>
+    </section>
+
+    <section id="book" class="hidden">
+      <h2>Your computers</h2>
+      <p class="dim">Your Tailscale machines, in your own groups. The groups also show in the viewer's machines menu.</p>
       <div id="machines"></div>
       <form class="form" id="group-form">
         <ui-input><input name="name" placeholder="New group" aria-label="New group name" maxlength="40"></ui-input>
         <ui-button><button type="submit">Add group</button></ui-button>
       </form>
     </section>
-    <section id="rules">
-      <h2>Access rules</h2>
-      <p class="dim">What people signing in with single sign-on or a directory get, by email, domain or group.</p>
-      <ul class="rows" id="acl"></ul>
-      <form class="form" id="acl-form">
-        <ui-input><input name="match" placeholder="you@example.com, @example.com, group:design" aria-label="Who"></ui-input>
-        <label><ui-checkbox name="view_only"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> View only</label>
-        <label><ui-checkbox name="no_files"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> No files</label>
-        <label><ui-checkbox name="ask"><ui-checkbox-indicator></ui-checkbox-indicator></ui-checkbox> Ask first</label>
-        <ui-button><button type="submit">Add rule</button></ui-button>
-      </form>
-      <p class="error hidden" id="acl-error"></p>
+
+    <section id="teams">
+      <ui-collapsible>
+        <ui-collapsible-trigger><button type="button"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>Teams and single sign-on</button></ui-collapsible-trigger>
+        <ui-collapsible-panel hidden>
+          <div class="settings" id="sso"></div>
+          <h3>Access rules</h3>
+          <p class="dim">What people signing in with single sign-on or a directory get, by email, domain or group.</p>
+          <ul class="rows" id="acl"></ul>
+          <form class="form" id="acl-form">
+            <ui-input><input name="match" placeholder="you@example.com, @example.com, group:design" aria-label="Who the rule is for"></ui-input>
+            <ui-select id="acl-level" default-value="use">
+              <ui-select-trigger><button type="button" aria-label="What they can do"><ui-select-value></ui-select-value></button></ui-select-trigger>
+              <ui-select-content hidden>
+                <ui-select-item value="use">Use it<ui-select-item-indicator></ui-select-item-indicator></ui-select-item>
+                <ui-select-item value="ask">Use it, after I say yes<ui-select-item-indicator></ui-select-item-indicator></ui-select-item>
+                <ui-select-item value="watch">Only watch<ui-select-item-indicator></ui-select-item-indicator></ui-select-item>
+              </ui-select-content>
+            </ui-select>
+            <ui-button><button type="submit">Add rule</button></ui-button>
+          </form>
+          <p class="error hidden" id="acl-error"></p>
+        </ui-collapsible-panel>
+      </ui-collapsible>
     </section>
-    <section id="settings-section">
-      <h2>Settings</h2>
-      <table><tbody id="settings"></tbody></table>
-    </section>
-    <section id="history" class="wide">
-      <h2>Connection history</h2>
-      <pre class="log" id="log"></pre>
+
+    <section id="history">
+      <ui-collapsible>
+        <ui-collapsible-trigger><button type="button"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>History</button></ui-collapsible-trigger>
+        <ui-collapsible-panel hidden>
+          <pre class="log" id="log"></pre>
+        </ui-collapsible-panel>
+      </ui-collapsible>
     </section>
   </main>
   <ui-dialog id="rename">
     <ui-dialog-backdrop hidden></ui-dialog-backdrop>
     <ui-dialog-content hidden>
       <ui-dialog-title>Rename group</ui-dialog-title>
-      <form method="dialog" id="rename-form" class="stack">
+      <form method="dialog" id="rename-form" class="dialog-form">
         <ui-field>
           <ui-field-label>Name</ui-field-label>
           <ui-input><input name="name" required maxlength="40"></ui-input>
@@ -190,7 +266,18 @@
       <ui-alert-dialog-description class="dim">Its machines move to Not in a group.</ui-alert-dialog-description>
       <div class="actions">
         <ui-alert-dialog-close><button>Cancel</button></ui-alert-dialog-close>
-        <ui-alert-dialog-close value="confirm"><button data-variant="destructive">Delete</button></ui-alert-dialog-close>
+        <ui-alert-dialog-close value="confirm"><button data-variant="destructive" data-agent-confirm>Delete</button></ui-alert-dialog-close>
+      </div>
+    </ui-alert-dialog-content>
+  </ui-alert-dialog>
+  <ui-alert-dialog id="cut-off-all">
+    <ui-alert-dialog-backdrop hidden></ui-alert-dialog-backdrop>
+    <ui-alert-dialog-content hidden>
+      <ui-alert-dialog-title>Cut off everyone?</ui-alert-dialog-title>
+      <ui-alert-dialog-description class="dim">Every link stops working, and anyone using one is disconnected.</ui-alert-dialog-description>
+      <div class="actions">
+        <ui-alert-dialog-close><button>Cancel</button></ui-alert-dialog-close>
+        <ui-alert-dialog-close value="confirm"><button data-variant="destructive" data-agent-confirm>Cut off everyone</button></ui-alert-dialog-close>
       </div>
     </ui-alert-dialog-content>
   </ui-alert-dialog>
