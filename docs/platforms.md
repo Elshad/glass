@@ -7,7 +7,7 @@ Linux runs on Wayland (portal + PipeWire capture, uinput input, wl-clipboard) or
 
 ✅ works · 🧪 built, not yet run on real hardware · 🚧 being built · ❌ not yet · ? unverified · — doesn't apply
 
-Windows shipped in 0.13.0 (beta); a ✅ there means it ran in a Windows 11 Arm VM (UTM, no GPU), driven from a browser: the published x64 (under emulation) and Arm64 builds pass the VM suite (tests/e2e/windows-vm, 18 tests). Nothing has run on a real PC yet.
+Windows shipped in 0.13.0 (beta); a ✅ there means it ran in a Windows 11 Arm VM (UTM, no GPU), driven from a browser: the published x64 (under emulation) and Arm64 builds pass the VM suite (tests/e2e/windows-vm, 18 tests). It has also run on real Windows PCs; 🧪 cells haven't been rechecked there yet.
 
 ## Picture
 
