@@ -154,6 +154,17 @@ impl X11Input {
         let per = (map.keysyms_per_keycode as usize).max(1);
         let keys: Vec<&[u32]> = map.keysyms.chunks(per).collect();
         let shift = keys.iter().position(|k| k[0] == SHIFT_L).map(|i| min + i as u8);
+        // The keymap may have been replaced since (xrdp does when a client connects): a spare
+        // still holding its keysym is kept, one emptied is free again, one given a real key
+        // is no longer ours.
+        self.spares.retain_mut(|(code, sym)| match keys.get(code.wrapping_sub(min) as usize) {
+            Some(k) if k[0] == *sym => true,
+            Some(k) if k.iter().all(|&s| s == 0) => {
+                *sym = 0;
+                true
+            }
+            _ => false,
+        });
         // The keymap's own key for `sym` and whether it needs Shift (level 2).
         let find = |sym: u32| {
             keys.iter().enumerate().find_map(|(i, k)| {
