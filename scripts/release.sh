@@ -28,7 +28,15 @@ if [ "${1:-}" != deploy ]; then
     sleep 5
   done
   [ -n "$run" ] || { echo "No Release run started for $tag."; exit 1; }
-  gh run watch "$run" -R "$repo" --exit-status --interval 30
+  # Polled rather than `gh run watch`, which gives up on the first network hiccup.
+  while :; do
+    state=$(gh run view "$run" -R "$repo" --json status,conclusion -q '.status + " " + .conclusion' 2>/dev/null) || { sleep 30; continue; }
+    case "$state" in
+      "completed success") echo "Release $tag published."; break ;;
+      completed*) echo "The Release run ended: ${state#completed }. See: gh run view $run -R $repo"; exit 1 ;;
+    esac
+    sleep 30
+  done
 fi
 
 gh release view "$tag" -R "$repo" >/dev/null || { echo "No GitHub release $tag yet."; exit 1; }
