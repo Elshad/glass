@@ -96,6 +96,11 @@ pub trait VideoSource: Send + Sync {
     fn set_bitrate(&self, bps: u32);
     /// Re-shares the bitrate between displays (called every second).
     fn rebalance(&self) {}
+    /// Has `f` called whenever a streamed display changes size or place while it streams
+    /// (a resolution change, a monitor moved), so input can map onto the new rect. Called
+    /// from the capture thread: `f` must not block. Sources that don't follow such
+    /// changes never call it.
+    fn on_resize(&self, _f: std::sync::Arc<dyn Fn() + Send + Sync>) {}
     /// Restarts any capture that ended, e.g. when its display slept (called every second).
     /// May block.
     fn heal(&self) {}
@@ -230,6 +235,9 @@ pub trait InputSink: Send {
     fn release_all(&mut self);
     /// Retargets absolute mouse coordinates to the streamed displays.
     fn set_displays(&mut self, displays: &[u32]);
+    /// A streamed display changed size or place ([`VideoSource::on_resize`]): map
+    /// absolute coordinates onto the displays' new rects.
+    fn displays_moved(&mut self) {}
     /// Maps absolute coordinates on stream 0 to this rectangle of the desktop (global
     /// points) instead of a display: a streamed window. `None` goes back to displays.
     fn set_window_rect(&mut self, _rect: Option<[f64; 4]>) {}

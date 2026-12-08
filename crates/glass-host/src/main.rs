@@ -1662,6 +1662,16 @@ async fn run_host(args: Args) -> Result<()> {
         audio,
         rate: Mutex::new(rate::RateControl::new((args.mbps * 1_000_000) as u32)),
     });
+    // A display resized while streaming (xrdp, xrandr): the pointer spans its new size.
+    {
+        let weak = Arc::downgrade(&shared);
+        let rt = tokio::runtime::Handle::current();
+        shared.video.on_resize(Arc::new(move || {
+            let Some(shared) = weak.upgrade() else { return };
+            // Off the capture thread, so capture never waits on the input lock.
+            rt.spawn_blocking(move || shared.injector.lock().unwrap().displays_moved());
+        }));
+    }
     // Once a second: restart any capture that ended, and re-share the bitrate between
     // displays by activity.
     {

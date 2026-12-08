@@ -113,11 +113,22 @@ impl CaptureSink {
         if let Some(r) = RECTS.lock().unwrap().get_mut(self.id) {
             *r = rect;
         }
+        let on_resize = ON_RESIZE.lock().unwrap().clone();
+        if let Some(f) = on_resize {
+            f();
+        }
     }
 }
 
 /// Monitor rects for input mapping, by display id.
 static RECTS: Mutex<Vec<Rect>> = Mutex::new(Vec::new());
+/// Told when a monitor's rect changes while it streams ([`VideoSource::on_resize`]).
+static ON_RESIZE: Mutex<Option<Arc<dyn Fn() + Send + Sync>>> = Mutex::new(None);
+
+#[cfg(test)]
+pub(super) fn set_rects_for_test(rects: Vec<Rect>) {
+    *RECTS.lock().unwrap() = rects;
+}
 
 pub fn rect_of(id: u32) -> Option<Rect> {
     RECTS.lock().unwrap().get(id as usize).copied()
@@ -1220,6 +1231,9 @@ impl VideoSource for Video {
     /// The encode loops pick it up on their next frame (a new rate is a new encoder).
     fn set_max_fps(&self, fps: u32) {
         VIEWER_FPS.store(fps.max(1), Ordering::Relaxed);
+    }
+    fn on_resize(&self, f: Arc<dyn Fn() + Send + Sync>) {
+        *ON_RESIZE.lock().unwrap() = Some(f);
     }
     fn heal(&self) {
         self.rejoin();
