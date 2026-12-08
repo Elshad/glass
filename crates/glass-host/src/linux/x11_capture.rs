@@ -10,6 +10,9 @@
 //!
 //! What changed is also passed on to `crate::damage`, which agents wait on: the region
 //! DAMAGE collected since the last grab, plus where the pointer was and is.
+//!
+//! While nobody needs pictures (no viewer, recording, preview or agent), capture pauses as
+//! the PipeWire share does: no grabs, so the encoders have nothing to encode.
 
 use std::os::fd::AsRawFd;
 use std::time::{Duration, Instant};
@@ -28,6 +31,10 @@ use x11rb::rust_connection::RustConnection;
 use super::clock::now_us;
 use super::video::{CaptureSink, Rect};
 use crate::soft_encode::{Frame, PixelFormat};
+
+/// How often a paused capture looks whether it's wanted again: the most a viewer waits
+/// for the first picture after capture resumes.
+const PAUSED_CHECK: Duration = Duration::from_millis(100);
 
 /// A monitor's rectangle on the root window, in pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -299,8 +306,30 @@ fn run(
     // Pointer positions since the last grab, for damage: where it was drawn, where it is.
     let mut pointer_trail: Vec<(i16, i16)> = Vec::new();
     let (mut dirty, mut resized, mut first) = (true, false, true);
+    // Paused (nobody needs pictures), and whether the next grab must report every pixel.
+    let (mut paused, mut full) = (false, false);
     let mut last = Instant::now() - interval;
     loop {
+        if !super::video::capturing() {
+            // No grabs and no pointer queries. Events are read so they don't pile up; a
+            // resize is followed once capture resumes.
+            paused = true;
+            while let Some(event) = conn.poll_for_event()? {
+                if let Event::RandrScreenChangeNotify(_) = event {
+                    resized = true;
+                }
+            }
+            conn.flush()?;
+            wait(fd, PAUSED_CHECK);
+            continue;
+        }
+        if paused {
+            // Anything may have changed meanwhile: the pointer's image, and every pixel.
+            paused = false;
+            cursor = has_xfixes.then(|| Cursor::fetch(&conn)).flatten();
+            pointer_trail.clear();
+            (dirty, full) = (true, true);
+        }
         // Pointer moves aren't damage, so its position is asked for each pass.
         if has_xfixes {
             let p = conn.query_pointer(root)?.reply()?;
@@ -344,6 +373,9 @@ fn run(
                 }
                 _ => None,
             };
+            if std::mem::take(&mut full) {
+                changed = None;
+            }
             if let (Some(rects), Some(c)) = (changed.as_mut(), cursor.as_ref()) {
                 rects.extend(pointer_trail.drain(..).chain([pointer]).map(|p| c.area(p)));
             }

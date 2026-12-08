@@ -201,9 +201,22 @@ pub struct Video {
     ended: Arc<Mutex<Option<Rejoin>>>,
     /// A viewer or a recording needs pictures (`crate::media::hold_capture`).
     held: AtomicBool,
-    /// Pauses and resumes the running share's streams (on its PipeWire thread), and when
-    /// that share started.
-    control: Arc<Mutex<Option<(pw::channel::Sender<bool>, std::time::Instant)>>>,
+    /// Pauses and resumes the running capture, and when it started.
+    control: Arc<Mutex<Option<(Pauser, std::time::Instant)>>>,
+}
+
+/// How a running capture is paused and resumed.
+enum Pauser {
+    /// The share's streams, on its PipeWire thread.
+    PipeWire(pw::channel::Sender<bool>),
+    /// The X11 capture thread reads [`capturing`] before each grab.
+    X11,
+}
+
+/// Whether the screens are being delivered (see [`ACTIVE`]). The X11 capturer grabs nothing
+/// while this is off.
+pub(super) fn capturing() -> bool {
+    ACTIVE.load(Ordering::SeqCst)
 }
 
 /// After a share ends (PipeWire restarted, the compositor closed it, the person at the computer
@@ -269,12 +282,14 @@ impl Video {
         let pictures = THUMBS_UNTIL.lock().unwrap().is_some_and(|t| t > std::time::Instant::now());
         let want = capture_wanted(self.held.load(Ordering::SeqCst), pictures, watched);
         let control = self.control.lock().unwrap();
-        let Some((tx, started)) = control.as_ref() else { return };
+        let Some((pauser, started)) = control.as_ref() else { return };
         if !want && !may_pause(seen_all, started.elapsed()) {
             return;
         }
         if ACTIVE.swap(want, Ordering::SeqCst) != want {
-            let _ = tx.send(want);
+            if let Pauser::PipeWire(tx) = pauser {
+                let _ = tx.send(want);
+            }
             if want {
                 info!("capture resumed");
             } else {
@@ -385,6 +400,10 @@ impl Video {
             })?;
             permissions::set_screen_cast_granted(true);
             *RECTS.lock().unwrap() = rects;
+            // Like a new share: delivering until each screen has a frame, then paused
+            // while nobody needs pictures.
+            ACTIVE.store(true, Ordering::SeqCst);
+            *self.control.lock().unwrap() = Some((Pauser::X11, std::time::Instant::now()));
             *self.monitors.lock().unwrap() = Some(monitors.clone());
             *self.ended.lock().unwrap() = None;
             return Ok(monitors);
@@ -425,7 +444,7 @@ impl Video {
         // A share starts delivering: each screen's first frame says its real size.
         let (pause, paused) = pw::channel::channel();
         ACTIVE.store(true, Ordering::SeqCst);
-        *self.control.lock().unwrap() = Some((pause, std::time::Instant::now()));
+        *self.control.lock().unwrap() = Some((Pauser::PipeWire(pause), std::time::Instant::now()));
         std::thread::Builder::new()
             .name("glass-pipewire".into())
             .spawn(move || {
