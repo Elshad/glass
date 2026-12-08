@@ -1,5 +1,10 @@
 //! Input on X11 through the XTEST extension. Unlike uinput it needs no device access, and
 //! it reaches X servers that have no kernel input devices at all (xrdp, Xvnc, Xvfb).
+//!
+//! Text is typed as any characters, not only the keyboard layout's: a character the
+//! keymap has is its key (with Shift for its second level); any other (ə, ş, Cyrillic,
+//! emoji) is put on a spare keycode for the moment (`ChangeKeyboardMapping`), then
+//! pressed, as `xdotool type` does.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -50,6 +55,24 @@ const EXTENDED: &[(u16, &[u32])] = &[
     (190, &[0xffd1]),         // F20
 ];
 
+/// Spare keycodes (no keysyms in the keymap) used in turn for characters the keymap lacks.
+/// Several, so a key just pressed keeps its character while an app reads the press.
+const MAX_SPARES: usize = 8;
+const SHIFT_L: u32 = 0xffe1;
+/// Between typed characters: apps drop bursts of synthetic keys.
+const CHAR_PAUSE: Duration = Duration::from_millis(2);
+
+/// The X keysym that types `c`: Latin-1 is its code, the rest Unicode keysyms.
+fn keysym_of(c: char) -> u32 {
+    match c {
+        '\n' | '\r' => 0xff0d, // Return
+        '\t' => 0xff09,        // Tab
+        '\u{8}' => 0xff08,     // BackSpace
+        c if (' '..='~').contains(&c) || ('\u{a0}'..='\u{ff}').contains(&c) => c as u32,
+        c => 0x0100_0000 | c as u32,
+    }
+}
+
 /// The keymap is read again after this long: xrdp replaces it when a client connects.
 const KEYMAP_AGE: Duration = Duration::from_secs(5);
 
@@ -64,6 +87,10 @@ pub struct X11Input {
     root: xproto::Window,
     /// Extended keys' X keycodes by evdev code, and when they were looked up.
     extended: Option<(Instant, HashMap<u16, u8>)>,
+    /// Spare keycodes put to use for typing, with the keysym each has now; the next to
+    /// reuse is `next_spare`. Given back (no keysyms) on drop.
+    spares: Vec<(u8, u32)>,
+    next_spare: usize,
 }
 
 impl X11Input {
@@ -72,7 +99,7 @@ impl X11Input {
         conn.extension_information(xtest::X11_EXTENSION_NAME).ok()??;
         conn.xtest_get_version(2, 2).ok()?.reply().ok()?;
         let root = conn.setup().roots[screen].root;
-        Some(Self { conn, root, extended: None })
+        Some(Self { conn, root, extended: None, spares: Vec::new(), next_spare: 0 })
     }
 
     fn fake(&self, kind: u8, detail: u8, x: i16, y: i16) {
@@ -116,6 +143,109 @@ impl X11Input {
         self.extended.as_ref()?.1.get(&evdev).copied()
     }
 
+    /// Types `text`, any characters (see the module's docs). False when the keymap can't
+    /// be read or changed.
+    pub fn type_text(&mut self, text: &str) -> bool {
+        let setup = self.conn.setup();
+        let (min, max) = (setup.min_keycode, setup.max_keycode);
+        let Some(map) = self.conn.get_keyboard_mapping(min, max - min + 1).ok().and_then(|c| c.reply().ok()) else {
+            return false;
+        };
+        let per = (map.keysyms_per_keycode as usize).max(1);
+        let keys: Vec<&[u32]> = map.keysyms.chunks(per).collect();
+        let shift = keys.iter().position(|k| k[0] == SHIFT_L).map(|i| min + i as u8);
+        // The keymap may have been replaced since (xrdp does when a client connects): a spare
+        // still holding its keysym is kept, one emptied is free again, one given a real key
+        // is no longer ours.
+        self.spares.retain_mut(|(code, sym)| match keys.get(code.wrapping_sub(min) as usize) {
+            Some(k) if k[0] == *sym => true,
+            Some(k) if k.iter().all(|&s| s == 0) => {
+                *sym = 0;
+                true
+            }
+            _ => false,
+        });
+        // The keymap's own key for `sym` and whether it needs Shift (level 2).
+        let find = |sym: u32| {
+            keys.iter().enumerate().find_map(|(i, k)| {
+                let code = min + i as u8;
+                if self.spares.iter().any(|&(spare, _)| spare == code) {
+                    return None;
+                }
+                if k[0] == sym {
+                    Some((code, false))
+                } else if k.get(1) == Some(&sym) && shift.is_some() {
+                    Some((code, true))
+                } else {
+                    None
+                }
+            })
+        };
+        let mut plan = Vec::new();
+        for c in text.chars() {
+            let sym = keysym_of(c);
+            plan.push((sym, find(sym)));
+        }
+        // Keycodes with no keysyms at all, highest first: free to borrow.
+        if self.spares.is_empty() {
+            self.spares = (0..keys.len())
+                .rev()
+                .filter(|&i| keys[i].iter().all(|&k| k == 0))
+                .take(MAX_SPARES)
+                .map(|i| (min + i as u8, 0))
+                .collect();
+        }
+
+        for (sym, key) in plan {
+            let (code, shifted) = match key {
+                Some(key) => key,
+                None => match self.spare_for(sym, per) {
+                    Some(code) => (code, false),
+                    None => {
+                        tracing::debug!("input: no spare keycode to type U+{:04X}", sym & 0xff_ffff);
+                        continue;
+                    }
+                },
+            };
+            if shifted && let Some(shift) = shift {
+                self.fake(xproto::KEY_PRESS_EVENT, shift, 0, 0);
+            }
+            self.fake(xproto::KEY_PRESS_EVENT, code, 0, 0);
+            self.fake(xproto::KEY_RELEASE_EVENT, code, 0, 0);
+            if shifted && let Some(shift) = shift {
+                self.fake(xproto::KEY_RELEASE_EVENT, shift, 0, 0);
+            }
+            std::thread::sleep(CHAR_PAUSE);
+        }
+        true
+    }
+
+    /// A spare keycode that types `sym` now: one already set to it, else the next in turn.
+    fn spare_for(&mut self, sym: u32, per: usize) -> Option<u8> {
+        if let Some(&(code, _)) = self.spares.iter().find(|&&(_, s)| s == sym) {
+            return Some(code);
+        }
+        if self.spares.is_empty() {
+            return None;
+        }
+        let at = self.next_spare % self.spares.len();
+        self.next_spare = at + 1;
+        let code = self.spares[at].0;
+        // Every level the same keysym, so Shift or Caps Lock held don't change it.
+        let syms = vec![sym; per.max(2)];
+        let changed = self
+            .conn
+            .change_keyboard_mapping(1, code, syms.len() as u8, &syms)
+            .map_err(anyhow::Error::from)
+            .and_then(|c| Ok(c.check()?));
+        if let Err(e) = changed {
+            tracing::warn!("input: can't map a spare keycode: {e:#}");
+            return None;
+        }
+        self.spares[at].1 = sym;
+        Some(code)
+    }
+
     /// Presses or releases a key, by evdev code.
     pub fn key(&mut self, evdev: u16, down: bool) {
         let Some(keycode) = self.keycode(evdev) else {
@@ -150,6 +280,18 @@ impl X11Input {
     }
 }
 
+impl Drop for X11Input {
+    /// Gives the borrowed keycodes back to the keymap (no keysyms again).
+    fn drop(&mut self) {
+        for &(code, sym) in &self.spares {
+            if sym != 0 {
+                let _ = self.conn.change_keyboard_mapping(1, code, 1, &[0]);
+            }
+        }
+        let _ = self.conn.flush();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,6 +299,31 @@ mod tests {
     /// The first keysym the server's keymap has for `keycode`.
     fn keysym(input: &X11Input, keycode: u8) -> u32 {
         input.conn.get_keyboard_mapping(keycode, 1).unwrap().reply().unwrap().keysyms[0]
+    }
+
+    #[test]
+    fn keysyms_of_characters() {
+        assert_eq!(keysym_of('a'), 'a' as u32);
+        assert_eq!(keysym_of('ü'), 0xfc, "Latin-1 is its own keysym");
+        assert_eq!(keysym_of('ə'), 0x0100_0259);
+        assert_eq!(keysym_of('ş'), 0x0100_015f);
+        assert_eq!(keysym_of('😀'), 0x0101_f600);
+        assert_eq!(keysym_of('\n'), 0xff0d);
+    }
+
+    #[test]
+    #[ignore = "needs an X server; changes a spare keycode and gives it back"]
+    fn spare_keycodes_carry_any_character() {
+        let mut input = X11Input::open().expect("an X server with XTEST");
+        let per = input.conn.get_keyboard_mapping(input.conn.setup().min_keycode, 1).unwrap().reply().unwrap().keysyms_per_keycode as usize;
+        input.type_text(""); // finds the spares
+        assert!(!input.spares.is_empty(), "the keymap has no free keycode");
+        let code = input.spare_for(keysym_of('ə'), per).unwrap();
+        assert_eq!(keysym(&input, code), 0x0100_0259);
+        assert_eq!(input.spare_for(keysym_of('ə'), per), Some(code), "reused");
+        drop(input);
+        let input = X11Input::open().unwrap();
+        assert_eq!(keysym(&input, code), 0, "given back");
     }
 
     #[test]
