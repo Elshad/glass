@@ -96,7 +96,19 @@ export function createAgent({ control, locate, follow = () => 0, following = { g
     // A consent's text ends with its request id, which isn't for people.
     body.textContent = kind === 'consent' ? text.replace(/ \[[^\]]+\]$/, '') : text;
     card.setAttribute('aria-label', title.textContent);
-    card.append(title, body);
+    // Shrinks to its title, so the screen under it can be used to do what it asks
+    // (on a phone the card covers most of it).
+    const head = document.createElement('div');
+    head.className = 'ask-head';
+    const [minWrap, min] = button('Hide', 'ask-min');
+    min.setAttribute('aria-expanded', 'true');
+    min.addEventListener('click', () => {
+      const small = card.classList.toggle('min');
+      min.textContent = small ? 'Show' : 'Hide';
+      min.setAttribute('aria-expanded', String(!small));
+    });
+    head.append(title, minWrap);
+    card.append(head, body);
     if (owner && kind === 'consent') {
       // Number matching: the right one is on the agent's sign-in page.
       const row = document.createElement('div');

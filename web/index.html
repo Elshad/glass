@@ -777,6 +777,12 @@
     .agent-ask .row.choices { justify-content: flex-start; }
     .agent-ask button.choice { min-width: 56px; font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
     .agent-ask .row.choices > :last-child button { margin-left: auto; }
+    .agent-ask .ask-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -6px -6px 0 0; }
+    .agent-ask button.ask-min { padding: 6px 10px; font-size: 13px; background: transparent; color: var(--text-dim); }
+    .agent-ask button.ask-min:hover { background: var(--surface-hover); }
+    .agent-ask.min { padding: 10px 14px; }
+    .agent-ask.min > :not(.ask-head) { display: none; }
+    .agent-ask.min .ask-head { margin: -4px -8px -4px 0; }
     #agent-marker {
       position: fixed; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 50%;
       border: 2px solid var(--accent); box-shadow: 0 0 0 2px rgb(0 0 0 / 0.35); pointer-events: none;

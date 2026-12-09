@@ -692,6 +692,12 @@ export function attachInput({
     cmdForCtrl = false;
   }
 
+  /** `key` is a character that's this same key with Shift on a US layout (`@` on Digit2). */
+  function needsShift(key, keycode) {
+    const k = [...(key ?? '')].length === 1 ? charToKey(key) : undefined;
+    return Boolean(k?.shift && k.keycode === keycode);
+  }
+
   function tapKey(keycode, shift) {
     if (shift) send(Input.KEY_DOWN, { keycode: KVK_SHIFT });
     send(Input.KEY_DOWN, { keycode });
@@ -797,7 +803,10 @@ export function attachInput({
       if (printable) typeText(e.key);
       return;
     }
-    if (e.shiftKey && !MODIFIER_KEYCODES.has(keycode) && !SHIFT_KEYCODES.some((k) => heldKeys.has(k))) {
+    // An iPhone's keyboard sends `@` as Digit2 with no Shift at all (its 123 layer isn't
+    // shifted), so a key whose character needs Shift on its own key gets one too.
+    const shifted = e.shiftKey || (!e.ctrlKey && !e.metaKey && !e.altKey && needsShift(e.key, keycode));
+    if (shifted && !MODIFIER_KEYCODES.has(keycode) && !SHIFT_KEYCODES.some((k) => heldKeys.has(k))) {
       if (!synthShift.size) send(Input.KEY_DOWN, { keycode: KVK_SHIFT });
       synthShift.add(keycode);
     }

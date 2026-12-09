@@ -2,6 +2,11 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## Unreleased
+
+- **`@` from an iPhone's keyboard.** It sends `@` (and the other symbols on its 123 layer) without saying Shift, so `@` arrived as `2`. The viewer now presses Shift for a character that needs it on its key.
+- **An agent's question can be hidden.** On a phone its card covered the screen, so you couldn't do what it asked. Hide shrinks it to its title; Show brings it back to answer.
+
 ## 0.20.0
 
 December 8, 2026
