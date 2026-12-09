@@ -2,6 +2,28 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## 0.20.0
+
+December 8, 2026
+
+### App links
+
+- **Share one app, not the whole computer.** `glass link --app Figma` makes a link that opens just that app on a phone or tablet. The app gets a display of its own in the device's shape (out of the way of the person at the Mac), its windows fill it, and nothing else of the computer shows or can be reached. Turning the device resizes it. Add it to the Home Screen and it opens like an app, with the app's own icon and name. macOS.
+
+### AI agents
+
+- **`list_apps`** lists the apps open on the computer: their windows and which is in front.
+- **`app_link`** makes an app link for the person to open (owner only).
+
+### Viewer
+
+- **App icons in the Apps menu.** Apps with several windows open to a list of them, instead of a row each.
+
+### Linux
+
+- **Type any character on X11**, including letters like ə or ş and emoji, not only what the keyboard layout has.
+- **X11 capture pauses when nobody is watching.** On an idle xrdp session Glass used about one core; now under 1%.
+
 ## 0.19.1
 
 December 7, 2026
