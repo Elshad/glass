@@ -20,10 +20,12 @@ if [ "${1:-}" != deploy ]; then
     git push -q origin "$tag"
     echo "Tagged $tag."
   fi
-  # The run for this tag, once GitHub has started it.
+  # The run for this tag's commit, once GitHub has started it (a tag made again, after a
+  # cancelled release, still lists the old run under its name).
   run=
+  commit=$(git rev-parse "$tag^{commit}")
   for _ in $(seq 60); do
-    run=$(gh run list -R "$repo" -w Release -b "$tag" -L 1 --json databaseId -q '.[0].databaseId')
+    run=$(gh run list -R "$repo" -w Release -b "$tag" -c "$commit" -L 1 --json databaseId -q '.[0].databaseId')
     [ -n "$run" ] && break
     sleep 5
   done
