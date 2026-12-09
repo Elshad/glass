@@ -758,10 +758,13 @@ impl Window {
     }
 }
 
-/// What a capture shows: a whole display, or one window.
+/// What a capture shows: a whole display, one window, or one app's windows on a display.
 pub enum Source<'a> {
     Display(&'a SCDisplay),
     Window(&'a SCWindow),
+    /// By process id: its windows (menus, sheets and popovers too) and nothing else, less
+    /// the display's top `f64` points (its menu bar).
+    App(&'a SCDisplay, i32, f64),
 }
 
 /// Windows smaller than this (points) aren't worth listing: palettes, badges, menus.
@@ -822,6 +825,7 @@ pub fn list_windows() -> Result<Vec<Window>> {
         let info = WindowInfo {
             id: unsafe { sc.windowID() },
             app: app_name,
+            bundle: Some(unsafe { app.bundleIdentifier() }.to_string()).filter(|b| !b.is_empty()),
             title,
             width: ((frame.size.width * scale) as usize) & !1,
             height: ((frame.size.height * scale) as usize) & !1,
@@ -977,6 +981,26 @@ pub fn start(
             },
             unsafe { window.windowID() },
         ),
+        Source::App(display, pid, _) => {
+            let content = shareable_content()?;
+            let apps: Vec<_> = unsafe { content.applications() }
+                .iter()
+                .filter(|a| unsafe { a.processID() } == pid)
+                .collect();
+            anyhow::ensure!(!apps.is_empty(), "the app isn't running");
+            let apps = NSArray::from_retained_slice(&apps);
+            (
+                unsafe {
+                    SCContentFilter::initWithDisplay_includingApplications_exceptingWindows(
+                        SCContentFilter::alloc(),
+                        display,
+                        &apps,
+                        &NSArray::new(),
+                    )
+                },
+                unsafe { display.displayID() },
+            )
+        }
     };
     let config = unsafe { SCStreamConfiguration::new() };
     unsafe {
@@ -992,6 +1016,15 @@ pub fn start(
             config.setColorSpaceName(objc2_core_graphics::kCGColorSpaceDisplayP3);
         }
         config.setShowsCursor(shows_cursor);
+        if let Source::App(display, _, top) = source
+            && top > 0.0
+        {
+            let b = CGDisplayBounds(display.displayID());
+            config.setSourceRect(objc2_core_foundation::CGRect::new(
+                objc2_core_foundation::CGPoint::new(0.0, top),
+                objc2_core_foundation::CGSize::new(b.size.width, b.size.height - top),
+            ));
+        }
         // One buffer is held as the last frame, so leave the pool room for new ones.
         config.setQueueDepth(4);
         config.setCapturesAudio(captures_audio);

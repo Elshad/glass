@@ -48,6 +48,16 @@ impl VirtualDisplay {
     /// `width`×`height` pixels; with `hidpi`, a Retina mode (half as many points, each two
     /// pixels wide), so text on an iPad is as crisp as on the iPad itself.
     pub fn create_scaled(width: u32, height: u32, hidpi: bool) -> Result<Self> {
+        Self::create_with_serial(width, height, hidpi, 0x0001)
+    }
+
+    /// `create_scaled` for an app link's display. Its own serial number: macOS won't make
+    /// two virtual displays that claim to be the same monitor (a fitted one can be up too).
+    pub fn create_for_app(width: u32, height: u32) -> Result<Self> {
+        Self::create_with_serial(width, height, true, 0x0A01)
+    }
+
+    fn create_with_serial(width: u32, height: u32, hidpi: bool, serial: u32) -> Result<Self> {
         anyhow::ensure!(
             (640..=7680).contains(&width) && (480..=4320).contains(&height),
             "unsupported size {width}×{height}"
@@ -68,7 +78,7 @@ impl VirtualDisplay {
             let _: () = msg_send![&descriptor, setSizeInMillimeters: mm];
             let _: () = msg_send![&descriptor, setVendorID: 0xF1A5u32];
             let _: () = msg_send![&descriptor, setProductID: 0x0001u32];
-            let _: () = msg_send![&descriptor, setSerialNum: 0x0001u32];
+            let _: () = msg_send![&descriptor, setSerialNum: serial];
             let _: () = msg_send![&descriptor, setRedPrimary: CGPoint { x: 0.64, y: 0.33 }];
             let _: () = msg_send![&descriptor, setGreenPrimary: CGPoint { x: 0.30, y: 0.60 }];
             let _: () = msg_send![&descriptor, setBluePrimary: CGPoint { x: 0.15, y: 0.06 }];

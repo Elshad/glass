@@ -165,6 +165,9 @@ pub enum ClientMsg {
         #[serde(default)]
         hidpi: bool,
     },
+    /// An app link's session: give the app a display of this size (Retina pixels, the
+    /// viewer's shape) and show it there; again when the viewer turns. See `app_session`.
+    App { size: [u32; 2] },
     /// Notifications on this device (Web Push), or new choices of what to hear about.
     PushSubscribe { subscription: crate::push::NewSubscription },
     PushUnsubscribe { endpoint: String },
@@ -214,6 +217,16 @@ pub enum ServerMsg {
         computer: String,
         /// The codec the video arrives in: "h264" or "hevc".
         codec: &'static str,
+        /// An app link: the one app this viewer gets (it asks for it with `App`).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        app: Option<crate::app_session::AppInfo>,
+    },
+    /// An app link's app is on its display and showing (`on`), or it quit or couldn't open
+    /// (`on: false`, with why).
+    AppState {
+        on: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        msg: Option<String>,
     },
     /// Waiting for the person at the computer to allow this connection.
     Waiting { msg: String },
@@ -259,7 +272,12 @@ pub enum ServerMsg {
         sender: u64,
         text: String,
     },
-    Windows { windows: Vec<crate::media::WindowInfo> },
+    Windows {
+        windows: Vec<crate::media::WindowInfo>,
+        /// Each app's icon (bundle id → small PNG `data:` URL), once per app.
+        #[serde(skip_serializing_if = "std::collections::HashMap::is_empty")]
+        icons: std::collections::HashMap<String, String>,
+    },
     /// Display previews that changed since this viewer's last `thumbs` request.
     Thumbs { thumbs: Vec<crate::thumbs::Thumb> },
     /// An agent is paused or stopped (both false: running normally).

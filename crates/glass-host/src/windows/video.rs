@@ -721,6 +721,7 @@ impl Video {
                 let main = monitors.iter().position(|m| present(m) && m.info.lock().unwrap().main);
                 vec![main.or_else(|| monitors.iter().position(present)).context("no displays")? as u32]
             }
+            Layout::App { .. } => anyhow::bail!("app links aren't available on Windows yet"),
             Layout::Window(window) => {
                 let rect = top_windows::frame_rect(window).context("that window is gone (or minimized)")?;
                 vec![display_for(&monitors, rect).context("that window isn't on a display")?]

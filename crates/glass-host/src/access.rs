@@ -32,7 +32,7 @@ struct Store {
 
 /// What a device let in by a link may do. Old access files (no scope) mean full guest
 /// access, as before.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Scope {
     /// Watch only: no mouse, keyboard or gamepad.
     #[serde(default)]
@@ -54,6 +54,10 @@ pub struct Scope {
     /// service can tell the helper's session from other guests'.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub support: bool,
+    /// One app only (its bundle id): the device sees and uses that app, on a display in its
+    /// own shape, and nothing else of this computer. See `crate::app_session`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
 }
 
 fn yes() -> bool {
@@ -69,6 +73,7 @@ impl Default for Scope {
             ask: false,
             passkey: false,
             support: false,
+            app: None,
         }
     }
 }
@@ -77,6 +82,10 @@ impl Scope {
     /// "view only, no files" or "full control".
     pub fn describe(&self) -> String {
         let mut parts = Vec::new();
+        let app = self.app.as_deref().map(|a| format!("only {}", crate::app_session::display_name(a)));
+        if let Some(app) = &app {
+            parts.push(app.as_str());
+        }
         if self.view_only {
             parts.push("view only");
         }
@@ -282,7 +291,7 @@ pub fn create_owned_link(path: &Path, ttl: Duration, grant: Duration, scope: Sco
             hash: fingerprint(&code),
             expires,
             grant_secs: grant.as_secs(),
-            scope,
+            scope: scope.clone(),
             used: None,
             owner,
         });
@@ -354,7 +363,7 @@ pub fn grant_pass_for(
         store.passes.push(Pass {
             hash: fingerprint(&pass),
             expires,
-            scope,
+            scope: scope.clone(),
             created: now(),
             device: device.to_string(),
             passkey: None,
@@ -428,12 +437,12 @@ pub fn redeem_link(path: &Path, code: &str, device: &str, ip: std::net::IpAddr) 
                 used.pass_expires
             }
         };
-        let scope = link.scope;
+        let scope = link.scope.clone();
         let from = link.hash.clone();
         store.passes.push(Pass {
             hash: fingerprint(&pass),
             expires,
-            scope,
+            scope: scope.clone(),
             created: now,
             device: device.to_string(),
             passkey: None,
@@ -458,7 +467,7 @@ pub fn link_scope(path: &Path, code: &str) -> Option<Scope> {
         .links
         .iter()
         .find(|l| l.expires > now && crate::control::token_matches(&l.hash, &hash))
-        .map(|l| l.scope)
+        .map(|l| l.scope.clone())
 }
 
 /// When the pass stops working, if it's valid now.
@@ -477,7 +486,7 @@ pub fn check_pass(path: &Path, pass: &str) -> Option<Valid> {
         .map(|p| Valid {
             id: short_id(&p.hash),
             expires: p.expires,
-            scope: p.scope,
+            scope: p.scope.clone(),
             passkey: p.passkey.clone(),
             from_link: p.account.is_none(),
         })
@@ -535,7 +544,7 @@ pub fn list(path: &Path) -> Vec<PassInfo> {
             expires: p.expires,
             created: p.created,
             device: p.device.clone(),
-            scope: p.scope,
+            scope: p.scope.clone(),
             passkey: p.passkey.is_some(),
         })
         .collect()
@@ -808,7 +817,7 @@ mod tests {
         let path = temp().with_file_name("reap.json");
         let ttl = Duration::from_secs(3600);
         let support = Scope { ask: true, support: true, ..Scope::default() };
-        let dead = create_owned_link(&path, ttl, ttl, support, Some(111)).unwrap();
+        let dead = create_owned_link(&path, ttl, ttl, support.clone(), Some(111)).unwrap();
         let live = create_owned_link(&path, ttl, ttl, support, Some(222)).unwrap();
         let plain = create_link(&path, ttl, Scope::default()).unwrap();
         let d = redeem_link(&path, &dead.code, "Chrome on Linux", ip()).unwrap().unwrap();
@@ -904,7 +913,7 @@ mod tests {
     fn a_pass_waits_only_so_long_for_its_passkey() {
         let path = temp().with_file_name("bind-wait.json");
         let scope = Scope { passkey: true, ..Scope::default() };
-        let link = create_link(&path, Duration::from_secs(3600), scope).unwrap();
+        let link = create_link(&path, Duration::from_secs(3600), scope.clone()).unwrap();
         let g = redeem_link(&path, &link.code, "Safari on iPhone", ip()).unwrap().unwrap();
         assert!(check_pass(&path, &g.pass).is_some(), "it can still register");
         let key = Passkey { id: "abc".into(), public_key: "def".into(), counter: 0 };
@@ -923,6 +932,21 @@ mod tests {
     }
 
     #[test]
+    fn an_app_link_gives_a_pass_for_that_app_alone() {
+        let path = temp().with_file_name("app.json");
+        let scope = Scope { app: Some("com.example.NotInstalled".into()), ..Scope::default() };
+        let link = create_link(&path, Duration::from_secs(3600), scope.clone()).unwrap();
+        assert_eq!(link_scope(&path, &link.code).unwrap().app.as_deref(), Some("com.example.NotInstalled"));
+        let g = redeem_link(&path, &link.code, "Safari on iPhone", ip()).unwrap().unwrap();
+        assert_eq!(check_pass(&path, &g.pass).unwrap().scope, scope);
+        assert_eq!(scope.describe(), "only com.example.NotInstalled");
+        // Access files from before app links read as whole-computer passes.
+        let old: Scope = serde_json::from_str(r#"{"view_only":false,"files":true}"#).unwrap();
+        assert_eq!(old.app, None);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
     fn scopes_follow_the_link_and_passes_revoke_one_at_a_time() {
         let path = temp().with_file_name("scoped.json");
         let scope = Scope {
@@ -930,7 +954,7 @@ mod tests {
             files: false,
             ..Scope::default()
         };
-        let a = create_link(&path, Duration::from_secs(3600), scope).unwrap();
+        let a = create_link(&path, Duration::from_secs(3600), scope.clone()).unwrap();
         let b = create_link(&path, Duration::from_secs(3600), Scope::default()).unwrap();
         let ga = redeem_link(&path, &a.code, "Chrome on Windows", ip()).unwrap().unwrap();
         let gb = redeem_link(&path, &b.code, "Safari on iPad", ip()).unwrap().unwrap();

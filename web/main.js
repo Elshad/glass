@@ -99,6 +99,10 @@ const hashParams = new URLSearchParams(location.hash.slice(1));
 const hashToken = hashParams.get('t');
 const link = hashParams.get('l') ?? undefined;
 const remoteKey = hashParams.get('r') ?? undefined;
+// An app link (`glass link --app Figma`, `#a=<bundle id>`): that one app, filling this
+// screen. Kept in the URL, so a Home Screen icon made from it opens the app again; it has
+// its own pass, apart from any for the whole computer.
+const appParam = hashParams.get('a') ?? undefined;
 const remoteId = remoteKey && (await hostIdFor(remoteKey));
 // glassdesk.dev/app/ without a computer: the list of your computers instead. Stops here.
 if (!remoteKey && location.pathname.startsWith('/app/')) {
@@ -108,12 +112,17 @@ if (!remoteKey && location.pathname.startsWith('/app/')) {
 // Every remote computer shares this page's origin, so credentials are kept per computer:
 // one computer's token must never be offered to another.
 const tokenKey = remoteId ? `${TOKEN_KEY}.${remoteId}` : TOKEN_KEY;
-const passKey = remoteId ? `${PASS_KEY}.${remoteId}` : PASS_KEY;
+const passKey = (remoteId ? `${PASS_KEY}.${remoteId}` : PASS_KEY) + (appParam ? `.app.${appParam}` : '');
 if (hashToken) storage((s) => s.setItem(tokenKey, hashToken));
 // Back from single sign-on: the host handed this device a pass (like a link would).
 const ssoPass = hashParams.get('p');
 if (ssoPass) storage((s) => s.setItem(passKey, JSON.stringify({ pass: ssoPass, expires: Number(hashParams.get('e')) })));
-if (hashToken || link || ssoPass) history.replaceState(null, '', location.pathname + location.search + (remoteKey ? `#r=${remoteKey}` : ''));
+if (hashToken || link || ssoPass) {
+  const keep = new URLSearchParams();
+  if (remoteKey) keep.set('r', remoteKey);
+  if (appParam) keep.set('a', appParam);
+  history.replaceState(null, '', location.pathname + location.search + (keep.size ? `#${keep}` : ''));
+}
 
 // Directory (LDAP) sign-in on the token screen: the host checks the password and hands
 // back a guest pass, kept like one from a link; then connect with it.
@@ -150,7 +159,8 @@ if (hashToken || link || ssoPass) history.replaceState(null, '', location.pathna
     submit.click();
   });
 }
-const token = hashToken ?? storage((s) => s.getItem(tokenKey));
+// An app link signs in with its own pass only: this device's token would open everything.
+const token = appParam ? undefined : hashToken ?? storage((s) => s.getItem(tokenKey));
 // From the app's shortcuts, a share or opened files (see manifest.webmanifest), or "use all
 // my screens" (one window per Mac display).
 const query = new URLSearchParams(location.search);
@@ -242,6 +252,9 @@ let inputAllowed = true;
 const send = (kind, fields) => inputAllowed && worker.postMessage({ type: 'input', bytes: kind === Input.TEXT ? fields.bytes : inputEvent(kind, fields) });
 let session = 0; // this session's id, from welcome (chat from it is our own)
 let live = false; // the host has welcomed this viewer on the connection it has now
+// An app link's app (`welcome`'s `app`: name, icon), and the size last asked for it.
+let appInfo = null;
+let appSent = '';
 let perms = { input: true, clipboard: true, files: true, owner: true };
 let features = {};
 let sharpWanted = storage((s) => s.getItem(SHARP_KEY)) === '1';
@@ -1022,6 +1035,8 @@ function onControl(msg) {
       clearTimeout(machineTimer);
       displays = msg.displays;
       applyBranding(msg);
+      appInfo = msg.app ?? null;
+      if (appInfo) enterApp(appInfo);
       // Quick support (`glass support`): this viewer is someone helping.
       if (msg.features?.support) {
         const who = msg.name ?? 'them';
@@ -1032,7 +1047,7 @@ function onControl(msg) {
       if (!msg.streams.length && displays.length) control({ t: 'selectDisplay', id: displays[0].id });
       // How this browser left this machine: its display (or all), sharp text, picture size.
       const view = memory.get(profileId());
-      restoreDisplay(view.display, msg);
+      if (!appInfo) restoreDisplay(view.display, msg);
       if (typeof view.sharp === 'boolean') sharpWanted = view.sharp;
       if ((view.resolution === 'auto' || view.resolution === 'native') && view.resolution !== resolutionMode && !resolutionMode.startsWith('fit:')) {
         resolutionMode = view.resolution;
@@ -1114,10 +1129,14 @@ function onControl(msg) {
       sendViewport();
       // A reload or reconnect: the host put the displays back when the session ended.
       if (resolutionMode.startsWith('fit:') && !guest) sendFit();
+      if (appInfo) sendAppSize(true);
       log('info', 'welcome', { displays: displays.length, streams: msg.streams.map((d) => d.id), audio: msg.audio });
       break;
     case 'cursor':
       cursor.setShape(msg);
+      break;
+    case 'appState':
+      showAppNotice(msg.on ? null : msg.msg ?? `${appInfo?.name ?? 'The app'} isn't open.`);
       break;
     case 'layout':
       if (extended) extended.asking = false;
@@ -1190,7 +1209,7 @@ function onControl(msg) {
       break;
     case 'windows':
       for (const w of msg.windows) streamedWindows.add(w.id);
-      ui.renderWindows(msg.windows);
+      ui.renderWindows(msg.windows, msg.icons);
       break;
     case 'pass':
       storage((s) => s.setItem(passKey, JSON.stringify({ pass: msg.pass, expires: msg.expires })));
@@ -1585,6 +1604,88 @@ function fitSizes() {
     .map((f) => [even(w * f), even(h * f)])
     .filter(([a, b]) => Math.max(a, b) >= 1024 && Math.min(a, b) >= 640 && a <= 7680 && b <= 4320);
 }
+
+// ---- App links ----
+// The app's display takes this screen's shape. Its short side gets at least this many
+// points, so a Mac app made for bigger windows still fits a phone (a little smaller).
+const APP_MIN_POINTS = 500;
+
+/** This screen's shape, as Retina pixels of a display of the app's own. */
+function appSize() {
+  const [vw, vh] = viewArea();
+  const k = Math.max(1, APP_MIN_POINTS / Math.max(1, Math.min(vw, vh)));
+  const four = (n) => Math.max(4, Math.round(n / 4) * 4);
+  return [four(vw * k * 2), four(vh * k * 2)];
+}
+
+/** Asks for the app at this screen's size (`force`: even if that's what it last asked). */
+function sendAppSize(force = false) {
+  if (!appInfo || !live) return;
+  const size = appSize();
+  if (!force && size.join('x') === appSent) return;
+  appSent = size.join('x');
+  control({ t: 'app', size });
+  log('info', 'app size', { size });
+}
+
+/**
+ * An app link's look: the app's name and icon (Home Screen, tab), the toolbar tucked away.
+ * The page's manifest goes, so Add to Home Screen keeps this address (with its app) and
+ * uses the app's icon rather than Glass's.
+ */
+function enterApp({ name, icon }) {
+  ui.setAppMode();
+  document.title = name;
+  document.querySelector('link[rel="manifest"]')?.remove();
+  const meta = (n, content) => {
+    let el = document.querySelector(`meta[name="${n}"]`);
+    if (!el) el = Object.assign(document.createElement('meta'), { name: n });
+    el.content = content;
+    document.head.append(el);
+  };
+  meta('apple-mobile-web-app-title', name);
+  meta('application-name', name);
+  if (icon) {
+    for (const rel of ['apple-touch-icon', 'icon']) {
+      let el = document.querySelector(`link[rel="${rel}"]`);
+      if (!el) el = Object.assign(document.createElement('link'), { rel });
+      el.href = icon;
+      document.head.append(el);
+    }
+  }
+}
+
+let appNotice;
+/** Why the app isn't showing (and a way to open it again), or `null` once it is. */
+function showAppNotice(text) {
+  if (!text) {
+    appNotice?.remove();
+    appNotice = undefined;
+    return;
+  }
+  if (!appNotice) {
+    appNotice = document.createElement('div');
+    appNotice.id = 'app-notice';
+    appNotice.className = 'glass';
+    appNotice.setAttribute('role', 'status');
+    appNotice.innerHTML = '<p></p><button type="button" class="primary"></button>';
+    appNotice.querySelector('button').addEventListener('click', () => {
+      appNotice.querySelector('p').textContent = `Opening ${appInfo?.name ?? 'the app'}…`;
+      sendAppSize(true);
+    });
+    document.body.append(appNotice);
+  }
+  appNotice.querySelector('p').textContent = text;
+  appNotice.querySelector('button').textContent = `Open ${appInfo?.name ?? 'the app'}`;
+}
+
+// Turned or resized: the app's display follows (once it's settled).
+let appResizeTimer;
+addEventListener('resize', () => {
+  if (!appInfo) return;
+  clearTimeout(appResizeTimer);
+  appResizeTimer = setTimeout(() => sendAppSize(), 400);
+});
 
 /** Shows display `id` (or 'all'), and remembers it for this machine. */
 function selectDisplay(id) {

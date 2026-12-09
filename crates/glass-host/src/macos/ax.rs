@@ -617,6 +617,68 @@ pub fn fit_windows(display: [f64; 4], area: [f64; 4]) -> usize {
     moved
 }
 
+/// An app link's session: every window of app `pid` onto `area` (global points). Its
+/// standard windows fill it, as an app does on an iPad; dialogs and panels just move inside
+/// it. Minimized windows come back. How many windows it changed, and how many it has.
+pub fn fill_app_windows(pid: i32, area: [f64; 4]) -> (usize, usize) {
+    let Some(root) = Cf::owned(unsafe { AXUIElementCreateApplication(pid) }).map(Element::from) else {
+        return (0, 0);
+    };
+    let Ok(windows) = root.attr("AXWindows") else { return (0, 0) };
+    let windows: Vec<Element> = windows.items().into_iter().map(Element::from).collect();
+    let mut changed = 0;
+    for window in &windows {
+        let flag = |a: &str| window.attr(a).ok().and_then(|v| v.boolean()).unwrap_or(false);
+        if flag("AXFullScreen") {
+            continue;
+        }
+        if flag("AXMinimized") {
+            window.set("AXMinimized", (CFBoolean::new(false) as *const CFBoolean).cast());
+        }
+        let pos = window.attr("AXPosition").ok().and_then(|p| p.pair(AX_POINT));
+        let size = window.attr("AXSize").ok().and_then(|p| p.pair(AX_SIZE));
+        let Some(((x, y), (w, h))) = pos.zip(size) else { continue };
+        let subrole = window.attr("AXSubrole").ok().and_then(|r| r.string()).unwrap_or_default();
+        let [ax, ay, aw, ah] = area;
+        let target = if subrole == "AXStandardWindow" {
+            Some(area)
+        } else {
+            // A dialog or panel: as big as it is (or as the area), centred in it if it's out.
+            let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+            let inside = cx >= ax && cy >= ay && cx < ax + aw && cy < ay + ah;
+            let (fw, fh) = (w.min(aw), h.min(ah));
+            (!inside || fw != w || fh != h).then(|| [ax + (aw - fw) / 2.0, ay + (ah - fh) / 2.0, fw, fh])
+        };
+        let Some([tx, ty, tw, th]) = target else { continue };
+        let near = |a: f64, b: f64| (a - b).abs() < 1.0;
+        if near(x, tx) && near(y, ty) && near(w, tw) && near(h, th) {
+            continue;
+        }
+        // Moved first, then sized: a window can't grow past the display it's still on.
+        window.set_pair("AXPosition", AX_POINT, tx, ty);
+        window.set_pair("AXSize", AX_SIZE, tw, th);
+        // Too big for its minimum size: it keeps its size, so put it back at the corner.
+        window.set_pair("AXPosition", AX_POINT, tx, ty);
+        changed += 1;
+    }
+    (changed, windows.len())
+}
+
+/// The tops (global y, points) of app `pid`'s standard windows: none while it has none.
+pub fn window_tops(pid: i32) -> Vec<f64> {
+    let Some(root) = Cf::owned(unsafe { AXUIElementCreateApplication(pid) }).map(Element::from) else {
+        return Vec::new();
+    };
+    let Ok(windows) = root.attr("AXWindows") else { return Vec::new() };
+    windows
+        .items()
+        .into_iter()
+        .map(Element::from)
+        .filter(|w| w.attr("AXSubrole").ok().and_then(|r| r.string()).as_deref() == Some("AXStandardWindow"))
+        .filter_map(|w| w.attr("AXPosition").ok().and_then(|p| p.pair(AX_POINT)).map(|(_, y)| y))
+        .collect()
+}
+
 /// Where a window at `frame` goes to fit inside `area`: no bigger than it, and moved in
 /// just enough. `None` when it already fits.
 fn fitted(frame: [f64; 4], area: [f64; 4]) -> Option<[f64; 4]> {
