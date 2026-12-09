@@ -120,10 +120,13 @@ ui-button { display: contents; }
 /* Hero shortcuts: the two places returning visitors come for, above the install command. */
 .doors { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 30px; }
 .doors a {
-  --lg-panel-radius: 18px;
   display: flex; align-items: center; gap: 12px; min-width: 230px; padding: 12px 20px 12px 16px; border-radius: 18px;
   color: var(--text); text-align: left; text-decoration: none;
+  background: linear-gradient(180deg, #171a20, #0f1115);
+  box-shadow: inset 0 0 0 1px var(--line-strong), inset 0 1px 0 rgb(255 255 255 / 0.06);
+  transition: box-shadow 160ms ease, background-color 160ms ease;
 }
+.doors a:hover { box-shadow: inset 0 0 0 1px rgb(92 178 255 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.08); }
 .doors a::after { content: "→"; margin-left: auto; padding-left: 8px; color: var(--text-faint); transition: transform 160ms var(--ease-out); }
 .doors a:hover::after, .doors a:focus-visible::after { transform: translateX(3px); color: var(--text); }
 .doors svg { flex: none; width: 24px; height: 24px; color: var(--accent); }
