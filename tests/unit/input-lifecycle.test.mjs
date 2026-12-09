@@ -236,3 +236,16 @@ test('a shifted character typed as text brings no Shift with it', () => {
   key('keyup', 'Slash', { key: '?', shiftKey: true });
   assert.deepEqual(events, ['?']);
 });
+
+test('a shifted character from a keyboard that reports no Shift (iPhone `@`) brings its own Shift', () => {
+  const { key, sent } = setup();
+  const keys = () => sent.filter(([k]) => k === Input.KEY_DOWN || k === Input.KEY_UP).map(([k, v]) => [k === Input.KEY_DOWN ? 'down' : 'up', v]);
+  key('keydown', 'Digit2', { key: '@' });
+  key('keyup', 'Digit2', { key: '@' });
+  assert.deepEqual(keys(), [['down', K.ShiftLeft], ['down', K.Digit2], ['up', K.Digit2], ['up', K.ShiftLeft]]);
+  // The plain digit stays plain.
+  sent.length = 0;
+  key('keydown', 'Digit2', { key: '2' });
+  key('keyup', 'Digit2', { key: '2' });
+  assert.deepEqual(keys(), [['down', K.Digit2], ['up', K.Digit2]]);
+});
