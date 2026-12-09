@@ -251,7 +251,13 @@ ${body}
 
 // Home page: the release its SoftwareApplication describes, and the stylesheets inlined so
 // first paint needs only the HTML (about 10 KB compressed, one round trip).
-const home = finish(readFileSync('index.html', 'utf8'), lastModified('index.html'))
+// Its questions become FAQPage data, from the visible text, so the two never disagree.
+const homeSrc = readFileSync('index.html', 'utf8');
+const homeFaq = [...(homeSrc.split('<section class="faq')[1] ?? '').matchAll(/<h3>(.+?)<\/h3>\s*<p>([\s\S]+?)<\/p>/g)].map(([, q, a]) => ({
+  '@type': 'Question', name: q.replace(/<[^>]+>/g, ''), acceptedAnswer: { '@type': 'Answer', text: a.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim() },
+}));
+if (homeFaq.length < 5) throw new Error(`index.html: parsed only ${homeFaq.length} questions`);
+const home = finish(homeSrc.replace('"{{home_faq}}"', () => JSON.stringify({ '@type': 'FAQPage', '@id': `${SITE}/#faq`, mainEntity: homeFaq })), lastModified('index.html'))
   .replace(/"softwareVersion": "[^"]*"/, `"softwareVersion": "${version}"`)
   .replace('<link rel="stylesheet" href="/glassy/glassy.css">', () => `<style>\n${readFileSync('public/glassy/glassy.css', 'utf8')}</style>`)
   .replace('<link rel="stylesheet" href="/style.css">', () => `<style>\n${readFileSync('public/style.css', 'utf8')}</style>`);
@@ -402,7 +408,7 @@ function writePage(path, { title, description, modified, type, graph, body: cont
   <div class="wrap">
     <header class="site lg-glass-surface" data-lg-preset="header">
       <a class="brand" href="/"><img src="/icon.svg" alt="Glass logo" width="26" height="26">Glass</a>
-      <nav class="site" aria-label="Main"><a href="/">Home</a><a href="/features">Features</a><a href="/docs">Docs</a><a href="https://github.com/Ntarasiuk/glass">GitHub</a></nav>
+      <nav class="site" aria-label="Main"><a href="/computers">Computers</a><a href="/help">Support</a><a href="/features" class="wide">Features</a><a href="/docs">Docs</a><a href="https://github.com/Ntarasiuk/glass" class="wide">GitHub</a></nav>
     </header>
     <main class="${mainClass}">
 ${content}

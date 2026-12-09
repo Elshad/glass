@@ -43,6 +43,7 @@
   "@context": "https://schema.org",
   "@graph": [
     "{{organization}}",
+    "{{home_faq}}",
     {
       "@type": "WebSite",
       "@id": "https://glassdesk.dev/#website",
@@ -146,10 +147,11 @@
   <header class="site wrap lg-glass-surface" data-lg-preset="header">
     <a class="brand" href="/"><img src="/icon.svg" alt="Glass logo" width="26" height="26">Glass</a>
     <nav aria-label="Main">
-      <a href="/features">Features</a>
-      <a href="/guides">Guides</a>
+      <a href="/computers">Computers</a>
+      <a href="/help">Support</a>
+      <a href="/features" class="wide">Features</a>
       <a href="/docs">Docs</a>
-      <a href="https://github.com/Ntarasiuk/glass">GitHub</a>
+      <a href="https://github.com/Ntarasiuk/glass" class="wide">GitHub</a>
     </nav>
   </header>
 
@@ -158,7 +160,12 @@
       <div class="hero-copy">
         <video class="mark" src="/mark.mp4" width="240" height="216" muted playsinline preload="auto" aria-label="Glass"></video>
         <h1>Your computer, in any browser.</h1>
-        <p class="lede">Glass is a free, open-source remote desktop for Mac, Linux and Windows: control your computer from an iPad, phone or laptop browser with about 20&nbsp;ms of delay. Nothing to install on the device in your hands.</p>
+        <p class="lede">Glass is a free, open-source remote desktop for Mac, Windows and Linux. Use it from any browser with about 20&nbsp;ms of delay: roughly how long light takes to cross a continent, and considerably less than it takes you to get off the sofa.</p>
+        <nav class="doors" aria-label="Start here">
+          <a class="lg-glass-surface" data-lg-preset="control" href="/computers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span><b>Your computers</b><small>Sign in and open one</small></span></a>
+          <a class="lg-glass-surface" data-lg-preset="control" href="/help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="m5.6 5.6 3.9 3.9M14.5 14.5l3.9 3.9M18.4 5.6l-3.9 3.9M9.5 14.5l-3.9 3.9"/></svg><span><b>Quick support</b><small>Help someone with a code</small></span></a>
+        </nav>
+        <h2 class="setup-h">Set up a computer</h2>
         <div class="command lg-glass-surface only-unix" data-lg-preset="control" data-copy="curl -fsSL glassdesk.dev | sh">
           <code><span class="prompt" aria-hidden="true">$</span> curl -fsSL glassdesk.dev | sh</code>
           <ui-button><button type="button" class="copy">Copy</button></ui-button>
@@ -167,7 +174,7 @@
           <code><span class="prompt" aria-hidden="true">&gt;</span> irm glassdesk.dev | iex</code>
           <ui-button><button type="button" class="copy">Copy</button></ui-button>
         </div>
-        <p class="hint"><span class="only-unix">In Terminal on the computer you want to control: macOS 13+ or Linux.</span><span class="only-win">In PowerShell on the computer you want to control: Windows 10 or 11 (beta).</span> <ui-button><button type="button" class="os-switch"><span class="only-unix">On Windows?</span><span class="only-win">On a Mac or Linux?</span></button></ui-button> Free and <a href="https://github.com/Ntarasiuk/glass">open source</a>.</p>
+        <p class="hint"><span class="only-unix">Paste into Terminal on the computer you want to reach (macOS 13+ or Linux).</span><span class="only-win">Paste into PowerShell on the computer you want to reach (Windows 10 or 11, beta).</span> <ui-button><button type="button" class="os-switch"><span class="only-unix">On Windows?</span><span class="only-win">On a Mac or Linux?</span></button></ui-button></p>
         <ul class="works" aria-label="Works with">
           <li class="lg-glass-surface" data-lg-preset="control"><a href="/mac" title="Glass on macOS"><span>Works with</span><!-- Apple logo: Simple Icons (CC0). --><svg class="apple" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg><b>macOS</b></a></li>
           <!-- Windows logo: four panes, drawn here (Simple Icons no longer carries Microsoft's marks). -->
@@ -177,14 +184,14 @@
         </ul>
       </div>
 
-      <!-- An iPad-style tablet in Safari, showing a Mac through the Glass client over Tailscale.
+      <!-- An iPad-style tablet in Safari, showing a Mac through the Glass client from anywhere.
            Drawn in HTML/CSS (no Apple artwork), sized in container units so it scales crisply. -->
-      <figure class="showcase" role="img" aria-label="A tablet's browser at a Tailscale address, showing a Mac desktop through Glass: a terminal finishing glass setup, the Glass toolbar and its latency readout of 18 milliseconds.">
+      <figure class="showcase" role="img" aria-label="A tablet's browser at glassdesk.dev, showing a Mac desktop through Glass: a terminal finishing glass setup, the Glass toolbar and its latency readout of 18 milliseconds.">
         <div class="tablet" aria-hidden="true">
           <div class="screen">
             <div class="safari">
               <span class="sb-side"><i></i><i></i></span>
-              <span class="url"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1zm2 0h6V7a3 3 0 0 0-6 0v3z"/></svg>mac-studio.tail4f2a.ts.net</span>
+              <span class="url"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1zm2 0h6V7a3 3 0 0 0-6 0v3z"/></svg>glassdesk.dev/app</span>
               <span class="sb-side end"><i></i><i></i></span>
             </div>
             <div class="mac">
@@ -195,14 +202,14 @@
               <div class="win term"><div class="titlebar"><u></u><u></u><u></u><em>glass setup</em></div>
 <pre>┌  <b> glass </b>
 │
-◇  Remote access with Tailscale
-│  mac-studio.tail4f2a.ts.net
+◇  Permissions
+│  Screen Recording, Accessibility
 │
 ◇  Background service
 │  Running
 │
 ◆  <b>Open on your iPad</b>
-│  https://mac-studio.tail4f2a.ts.net
+│  glassdesk.dev/computers
 └  All set.</pre>
               </div>
               <svg class="cursor" viewBox="0 0 16 24"><path d="M1 1v19l5-5 3.5 7.5 3-1.4L9 13.6h7z" fill="#000" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
@@ -217,60 +224,45 @@
     </section>
 
     <section class="uses wrap" aria-labelledby="uses-h">
-      <h2 id="uses-h">How people use Glass</h2>
+      <h2 id="uses-h">Three ways to use Glass</h2>
+      <p class="aside">A fourth way, involving a ladder, a very long USB cable and a man named Clive, was considered at length and rejected by the committee.</p>
 
-      <article class="use main lg-glass-surface">
-        <p class="kind">Most common</p>
-        <h3>Tailscale + Glass: your own computers, from your own devices</h3>
-        <p>Put Glass on the Mac, Linux or Windows box you want to reach and Tailscale on everything you own. Your iPad or phone opens it like a website, over your private tailnet: no ports opened, no account, nothing to install on the device in your hand.</p>
-        <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false"><defs>
-          <symbol id="g-monitor" viewBox="0 0 120 100"><rect x="2" y="2" width="116" height="74" rx="9"/><path d="M60 76v14M36 92h48" stroke-linecap="round"/><image href="/icon.svg" x="44" y="21" width="32" height="32"/></symbol>
-          <symbol id="g-ipad" viewBox="0 0 120 86"><rect x="2" y="2" width="116" height="82" rx="11"/><image href="/icon.svg" x="44" y="27" width="32" height="32"/></symbol>
-          <symbol id="g-iphone" viewBox="0 0 50 90"><rect x="2" y="2" width="46" height="86" rx="11"/><path d="M19 9h12" stroke-linecap="round"/><image href="/icon.svg" x="13" y="31" width="24" height="24"/></symbol>
-          <symbol id="g-laptop" viewBox="0 0 130 86"><rect x="16" y="2" width="98" height="66" rx="7"/><path d="M3 77h124" stroke-linecap="round"/><image href="/icon.svg" x="49" y="19" width="32" height="32"/></symbol>
-          <symbol id="ts-mark" viewBox="0 0 28 28" fill="currentColor"><path d="M3.5 17.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM14 17.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM14 28a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM24.5 17.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><g opacity=".4"><path d="M3.5 28a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM24.5 28a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3.5 7a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM14 7a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM24.5 7a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/></g></symbol>
-          <symbol id="ts-word" viewBox="0 0 145 28" fill="currentColor"><path d="M3.5 17.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM14 17.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM14 28a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM24.5 17.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><g opacity=".4"><path d="M3.5 28a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM24.5 28a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3.5 7a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM14 7a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM24.5 7a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/></g><path d="M46.17 24.5c.91 0 1.66-.09 2.54-.26v-3.31c-.54.2-1.14.26-1.71.26-1.4 0-1.91-.69-1.91-2v-6.74h3.62V9.15h-3.62V4.24h-3.99v4.91H38.5v3.31h2.6v7.1c0 3.14 1.65 4.94 5.07 4.94zM55.24 24.5c2.14 0 3.56-.71 4.28-1.83.06.49.23 1.14.46 1.54h3.59a9.2 9.2 0 0 1-.34-2.48v-7.82c0-3.22-2.31-5.05-6.22-5.05-2.97 0-5.28 1.11-6.56 2.74l2.28 2.25c1.03-1.14 2.34-1.74 3.94-1.74 1.94 0 2.8.66 2.8 1.63 0 .83-.57 1.4-3.65 1.4-2.97 0-5.96 1.23-5.96 4.65 0 3.17 2.28 4.71 5.39 4.71zm.8-3.02c-1.54 0-2.25-.66-2.25-1.83 0-1.03.86-1.71 2.28-1.71 2.28 0 2.91-.14 3.4-.62v1.23c0 1.63-1.37 2.93-3.43 2.93zM65.82 7.24h4.17V3.5h-4.17v3.74zm.09 16.98h3.99V9.15h-3.99v15.07zM72.81 24.21h4V3.96h-4v20.25zM85.11 24.5c4.39 0 6.64-2.31 6.64-4.74 0-2.2-1.11-3.82-4.76-4.48-2.57-.46-4.17-1.03-4.17-1.91 0-.77.91-1.31 2.45-1.31 1.37 0 2.51.46 3.37 1.45l2.54-2.14c-1.28-1.6-3.4-2.51-5.91-2.51-3.85 0-6.25 2.05-6.25 4.57 0 2.74 2.51 3.97 5.22 4.45 2.25.4 3.51.83 3.51 1.8 0 .83-.88 1.51-2.57 1.51-1.65 0-2.94-.77-3.54-1.91l-3.37 1.6c.83 2.05 3.65 3.62 6.82 3.62zM100.69 24.5c2.85 0 4.9-1.14 6.45-3.71l-3.2-1.63c-.6 1.2-1.57 2.03-3.26 2.03-2.54 0-3.91-2.05-3.91-4.53 0-2.48 1.46-4.48 3.91-4.48 1.54 0 2.57.83 3.17 2.08l3.22-1.71c-1.08-2.37-3.22-3.68-6.39-3.68-5.22 0-7.9 3.82-7.9 7.79 0 4.31 3.25 7.84 7.9 7.84zM113.5 24.5c2.14 0 3.56-.71 4.28-1.83.06.49.23 1.14.46 1.54h3.59a9.2 9.2 0 0 1-.34-2.48v-7.82c0-3.22-2.31-5.05-6.22-5.05-2.97 0-5.28 1.11-6.56 2.74l2.28 2.25c1.03-1.14 2.34-1.74 3.94-1.74 1.94 0 2.8.66 2.8 1.63 0 .83-.57 1.4-3.65 1.4-2.97 0-5.96 1.23-5.96 4.65 0 3.17 2.28 4.71 5.39 4.71zm.8-3.02c-1.54 0-2.25-.66-2.25-1.83 0-1.03.86-1.71 2.28-1.71 2.28 0 2.91-.14 3.4-.62v1.23c0 1.63-1.37 2.93-3.43 2.93zM123.83 24.21h4V3.96h-4v20.25zM137.41 24.5c2.94 0 5.31-1.17 6.62-3.25l-3.02-1.94c-.8 1.26-1.85 1.94-3.6 1.94-1.97 0-3.4-1.08-3.77-3.2H145v-1.4c0-3.96-2.42-7.79-7.62-7.79-4.93 0-7.62 3.85-7.62 7.82 0 5.65 4.25 7.82 7.65 7.82zm-3.62-9.59c.63-1.91 1.94-2.8 3.68-2.8 1.97 0 3.17 1.17 3.57 2.8h-7.25z"/></symbol>
-          <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1.5 8.5 5 1 8.5" fill="none" stroke="#5cb2ff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></marker>
-        </defs></svg>
-        <div class="lanes">
-          <section class="lane">
-            <span class="n" aria-hidden="true">1</span>
-            <p class="where">On the computer</p>
-            <svg class="ico" viewBox="0 0 224 90" aria-hidden="true"><use class="dg" href="#g-monitor" x="2" y="0" width="104" height="87"/><use class="dg" href="#g-monitor" x="118" y="0" width="104" height="87"/></svg>
+      <article class="use main">
+        <p class="kind">Your own computers</p>
+        <h3>Reach your computers from your own devices</h3>
+        <p>Install Glass on the computer, then open it from any browser, from anywhere: no ports, no VPN, no app. Your evening stays free for things that are not configuring a router, which is most things.</p>
+        <ol class="rail">
+          <li>
+            <div class="step-top"><span class="step-n">01</span><span class="where">On the computer</span></div>
             <h4>Install Glass</h4>
-            <p>Mac, Linux or <a href="/docs#windows-host-beta">Windows</a>. <code>glass setup</code> starts it in the background and asks for the two macOS permissions.</p>
-            <code class="cmd only-unix">curl -fsSL glassdesk.dev | sh</code>
-            <code class="cmd only-win">irm glassdesk.dev | iex</code>
-            <svg class="arr" viewBox="0 0 60 20" aria-hidden="true"><path class="flow" d="M2 10h54" marker-end="url(#ah)"/></svg>
-          </section>
-          <section class="lane mid">
-            <span class="n" aria-hidden="true">2</span>
-            <p class="where">On both</p>
-            <svg class="ico" viewBox="0 0 224 90" aria-hidden="true"><use class="tsw" href="#ts-word" x="24" y="29" width="176" height="34"/></svg>
-            <h4>Sign in to Tailscale</h4>
-            <p>The same account on the computer and on your device. The free plan is enough. Private and end-to-end encrypted, with no ports opened.</p>
-            <svg class="arr" viewBox="0 0 60 20" aria-hidden="true"><path class="flow" d="M2 10h54" marker-end="url(#ah)"/></svg>
-          </section>
-          <section class="lane">
-            <span class="n" aria-hidden="true">3</span>
-            <p class="where">On your device</p>
-            <svg class="ico" viewBox="0 0 224 90" aria-hidden="true"><use class="dg" href="#g-ipad" x="2" y="8" width="88" height="63"/><use class="dg" href="#g-iphone" x="102" y="2" width="38" height="68"/><use class="dg" href="#g-laptop" x="152" y="8" width="70" height="46"/></svg>
-            <h4>Open the address</h4>
-            <p>In any browser: an iPad, an iPhone or another computer. Your devices are let in automatically; nobody else is.</p>
-            <code class="cmd addr">https://mac-studio.tail4f2a.ts.net</code>
-          </section>
-        </div>
-        <p class="after">No Tailscale on the device you're holding? <code>glass link</code> makes a one-time link that connects directly, end-to-end encrypted. <a href="/docs#connecting">How connecting works</a></p>
+            <p>Mac, Linux or <a href="/docs#windows-host-beta">Windows</a>. It asks for two macOS permissions, in the tone of something that knows how many dialog boxes you have already clicked today.</p>
+            <code class="chip only-unix">curl -fsSL glassdesk.dev | sh</code>
+            <code class="chip only-win">irm glassdesk.dev | iex</code>
+          </li>
+          <li class="mid">
+            <div class="step-top"><span class="step-n">02</span><span class="where">On the computer</span></div>
+            <h4>Add it to your account</h4>
+            <p>Confirm with a passkey. No email and no password, which is the correct number of passwords.</p>
+            <code class="chip">glass remote on &amp;&amp; glass account add</code>
+          </li>
+          <li>
+            <div class="step-top"><span class="step-n">03</span><span class="where">On your device</span></div>
+            <h4>Open it from anywhere</h4>
+            <p>Sign in and pick a computer. It connects directly, end-to-end encrypted. Nobody else gets in, however official their email looks.</p>
+            <a class="chip addr" href="/computers">glassdesk.dev/computers</a>
+          </li>
+        </ol>
+        <div class="foot"><p class="after">Already on Tailscale? Glass works over your tailnet too, no account needed.</p><a class="go" href="/tailscale">Glass with Tailscale <span aria-hidden="true">→</span></a></div>
       </article>
 
-      <article class="use lg-glass-surface">
+      <article class="use">
         <p class="kind">Support</p>
         <h3>Help someone who has nothing installed</h3>
-        <p>A parent, a friend, a customer. They paste one line; you type the nine-digit code they read out. They approve before you see anything, and Stop sharing removes every trace.</p>
+        <p>For a parent, a friend, a customer or a gentleman from the parish council: anyone who has just said, with total sincerity, &ldquo;I didn't touch anything.&rdquo; They paste one line and read you a code. They approve first, and Stop sharing removes every trace, which is more than can be said for whatever they didn't touch.</p>
         <div class="vis support" aria-hidden="true">
-          <div class="pane"><em>Their computer</em><b>482 913 075</b><span>Share my screen with whoever has this code</span></div>
-          <svg viewBox="0 0 40 24"><path d="M2 12h32m-8-8 8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <div class="pane"><em>glassdesk.dev/help</em><b class="ok">You're helping</b><span>They approved. Stop sharing ends it.</span></div>
+          <div class="pane"><div class="bar"><i></i><i></i><i></i><em>Their computer</em></div><b class="digits">482 913 075</b><span>Share my screen with whoever has this code</span></div>
+          <span class="wire"></span>
+          <div class="pane"><div class="bar"><i></i><i></i><i></i><em>glassdesk.dev/help</em></div><b class="ok"><i class="live"></i>You're helping</b><span>They approved. Stop sharing ends it.</span></div>
         </div>
         <div class="command lg-glass-surface only-unix" data-lg-preset="control" data-copy="curl -fsSL glassdesk.dev/help | sh">
           <code><span class="prompt" aria-hidden="true">$</span> curl -fsSL glassdesk.dev/help | sh</code>
@@ -280,13 +272,13 @@
           <code><span class="prompt" aria-hidden="true">&gt;</span> irm glassdesk.dev/help | iex</code>
           <ui-button><button type="button" class="copy">Copy</button></ui-button>
         </div>
-        <p class="after">They run that; you enter the code at <a href="/help">glassdesk.dev/help</a>. <a href="/docs#help-someone-quick-support">Details</a></p>
+        <div class="foot"><p class="after">They run that; you enter the code. <a href="/docs#help-someone-quick-support">Details</a></p><a class="go" href="/help">Enter a code <span aria-hidden="true">→</span></a></div>
       </article>
 
-      <article class="use lg-glass-surface">
-        <p class="kind">Fleet <span class="badge">New</span></p>
+      <article class="use">
+        <p class="kind">Several computers</p>
         <h3>Look after a handful of computers</h3>
-        <p>Sign in with a passkey to see every computer on one page: online or not, disk, FileVault, firewall, Glass version. Check them against your rules, then update or restart them without opening a screen. Each action is signed by your passkey and checked by the computer itself.</p>
+        <p>Every computer on one page: online, disk, FileVault, firewall, version. Update or restart them without opening a screen. Each action is signed by your passkey and checked by the computer, which trusts nobody, not even you, and has a small laminated sign to that effect.</p>
         <div class="vis fleet" aria-hidden="true">
           <div><i class="ok"></i><b>Mac Studio</b><span>macOS 15.1</span><em class="ok">Meets policy</em></div>
           <div><i class="warn"></i><b>Mac mini</b><span>macOS 15.1</span><em class="warn">FileVault off</em></div>
@@ -297,23 +289,78 @@
           <code><span class="prompt" aria-hidden="true">$</span> glass account add &amp;&amp; glass fleet on</code>
           <ui-button><button type="button" class="copy">Copy</button></ui-button>
         </div>
-        <p class="after">Off until you turn it on, computer by computer. <a href="/docs#glass-fleet-new">Read how it works</a></p>
+        <div class="foot"><p class="after">Off until you turn it on. <a href="/docs#glass-fleet-new">How it works</a></p><a class="go" href="/computers">See your computers <span aria-hidden="true">→</span></a></div>
       </article>
     </section>
 
-    <section class="pillars wrap" aria-label="Why Glass">
-      <div class="lg-glass-surface"><h2>Feels local</h2><p>Built like a game stream, not a video call: about 20&nbsp;ms, up to 120&nbsp;fps, true colour.</p></div>
-      <div class="lg-glass-surface"><h2>Just a browser</h2><p>iPad, phone or laptop. Install it as an app if you like, with notifications and a badge.</p></div>
-      <div class="lg-glass-surface"><h2>Your iPad, a second screen</h2><p>Extend your Mac's desktop onto any device, and draw with Apple Pencil pressure.</p></div>
-      <div class="lg-glass-surface"><h2>Everything moves across</h2><p>Your microphone, sound, files and folders, and a clipboard that carries images.</p></div>
-      <div class="lg-glass-surface"><h2>Built for helping</h2><p>One-line <a href="/help">quick support</a>, links with limits, chat, drawing and a privacy screen.</p></div>
-      <div class="lg-glass-surface"><h2>AI agents, supervised</h2><p>Let Claude use your computer while you watch, and approve what matters from your phone.</p></div>
-      <div class="lg-glass-surface"><h2>Private, from anywhere</h2><p>End-to-end encrypted, on your tailnet or with a one-time link. No ports opened.</p></div>
-      <div class="lg-glass-surface"><h2>A real desktop app</h2><p>On a Mac or a Windows PC: setup in a few clicks, then everything the command line does in a native window.</p></div>
-      <div class="lg-glass-surface"><h2>Ready for teams</h2><p>Single sign-on, access rules, posture checks and a console.</p></div>
-      <p class="new">New in 0.8: <a href="/computers">all your computers in one place</a>. Sign in with a passkey to see which are online and open any of them from any device; <code>glass account add</code> puts a computer there.</p>
+    <section class="pillars wrap" aria-labelledby="why-h">
+      <h2 id="why-h">Why Glass</h2>
+      <div class="lg-glass-surface"><h3>Feels local</h3><p>About 20&nbsp;ms, up to 120&nbsp;fps, true colour. The pointer arrives so promptly you may suspect it of knowing what you were about to do.</p></div>
+      <div class="lg-glass-surface"><h3>Just a browser</h3><p>iPad, phone or laptop. Nothing to install, which the app stores have taken personally.</p></div>
+      <div class="lg-glass-surface"><h3>Private, from anywhere</h3><p>End-to-end encrypted, no ports opened, no VPN. Nobody in the middle can read along, including us, which we find restful.</p></div>
+      <div class="lg-glass-surface"><h3>Your iPad, a second screen</h3><p>Extend your Mac onto your iPad, with Apple Pencil pressure. Two screens, one of which fits on the sofa: the correct number.</p></div>
+      <div class="lg-glass-surface"><h3>Everything moves across</h3><p>Mic, sound, files, folders and images on the clipboard. Everything arrives intact and in order, which puts Glass some way ahead of most airlines.</p></div>
+      <div class="lg-glass-surface"><h3>AI agents, supervised</h3><p>Claude uses your computer while you watch and approve from your phone. Capable and asks first: so rare a committee was formed to study it. The committee is arguing about the minutes.</p></div>
       <a class="more" href="/features">Everything Glass does <span aria-hidden="true">→</span></a>
     </section>
+        <section class="industry wrap" aria-labelledby="industry-h">
+      <h2 id="industry-h">Glass vs enterprise remote desktop software</h2>
+      <p class="intro">The industry is run by serious people who have thought harder than anyone alive about how to charge you per seat. We admire them the way one admires a cathedral built out of invoices.</p>
+      <div class="table-scroll" role="region" aria-label="Glass compared with typical enterprise remote desktop software" tabindex="0">
+        <table>
+          <thead><tr><th scope="col"><span class="sr-only">Topic</span></th><th scope="col">The usual enterprise remote desktop</th><th scope="col" class="us">Glass</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Price</th><td>&ldquo;Contact sales.&rdquo; Sales will contact you back. Then again at dinner. Then on your birthday.</td><td class="us">Free. There is no sales team, and if there were, they wouldn't know what to do with you.</td></tr>
+            <tr><th scope="row">Licensing</th><td>Per technician, per endpoint, per concurrent session, billed annually and adjusted for the phase of the moon.</td><td class="us">MIT license. Read it, copy it, print it on a tea towel.</td></tr>
+            <tr><th scope="row">Free use</th><td>Free for personal use, right up until an algorithm decides your aunt is a multinational and ends the session mid-sentence.</td><td class="us">Free for everyone, including your aunt, whatever the algorithm thinks of her.</td></tr>
+            <tr><th scope="row">Installing</th><td>A large installer that installs an updater, which installs a helper, which asks to restart the computer you were trying to fix.</td><td class="us">One line in a terminal on the computer. Nothing at all on the iPad.</td></tr>
+            <tr><th scope="row">Accounts</th><td>Create an account, verify your email, verify your phone, then verify that the phone is still a phone.</td><td class="us">No account needed. A passkey if you want your computers on one page.</td></tr>
+            <tr><th scope="row">Delay</th><td>Perfectly acceptable, if you enjoy watching your cursor arrive like a postcard from somewhere warm.</td><td class="us">About 20&nbsp;ms, up to 120&nbsp;fps.</td></tr>
+            <tr><th scope="row">Security</th><td>A whitepaper with a stock photo of a padlock on it.</td><td class="us">End-to-end encrypted, no ports opened, and the source code instead of the padlock.</td></tr>
+            <tr><th scope="row">Support</th><td>Open a ticket. The ticket is assigned to a queue. The queue is assigned to a different queue. A survey asks how it went.</td><td class="us">The <a href="/docs">docs</a>, the code, or an issue on <a href="https://github.com/Ntarasiuk/glass">GitHub</a>, read by the person who wrote it.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="aside">Any resemblance to a real remote desktop vendor is entirely coincidental, and slightly sad. For straight-faced comparisons, see Glass vs <a href="/vs/parsec">Parsec</a>, <a href="/vs/rustdesk">RustDesk</a> and <a href="/vs/jump-desktop">Jump Desktop</a>.</p>
+    </section>
+
+    <section class="faq wrap" id="faq" aria-labelledby="faq-h">
+      <h2 id="faq-h">Questions you were about to ask</h2>
+      <div class="qa">
+        <h3>Is Glass free?</h3>
+        <p>Yes. Free and open source (MIT), no subscription, no account. No trial either, and no email in fourteen days asking how you're getting on.</p>
+      </div>
+      <div class="qa">
+        <h3>Which computers and devices does it work with?</h3>
+        <p>You control a Mac (macOS 13+), a Windows 10 or 11 PC (beta) or a Linux desktop (beta), from Safari, Chrome, Edge or Firefox on any iPad, phone or computer. Toasters are not supported, and are taking it well.</p>
+      </div>
+      <div class="qa">
+        <h3>Do I need to install an app on my iPad or phone?</h3>
+        <p>No, it runs in the browser. Add it to your home screen for an icon and notifications if you like. The app stores are being very brave about it.</p>
+      </div>
+      <div class="qa">
+        <h3>Can I reach my computer from anywhere?</h3>
+        <p>Yes. Sign in at <a href="/computers">glassdesk.dev/computers</a> with a passkey, or make a one-time link with <code>glass link</code>. Both connect directly, end-to-end encrypted, with no ports opened. <a href="/tailscale">Tailscale</a> works too, if you have it. &ldquo;Anywhere&rdquo; excludes the bottom of the ocean, most lifts and, mysteriously, the far end of your garden.</p>
+      </div>
+      <div class="qa">
+        <h3>How do I help someone who doesn't have Glass?</h3>
+        <p>They paste one line and read you a nine-digit code. You enter it at <a href="/help">glassdesk.dev/help</a>, they approve, and you're in. Nothing stays installed. Statistically, they will need you again on Thursday.</p>
+      </div>
+      <div class="qa">
+        <h3>How is Glass different from Chrome Remote Desktop or TeamViewer?</h3>
+        <p>Nothing to install on the device in your hand, and about 20&nbsp;ms of delay at up to 120&nbsp;fps. It also shows several displays at once, moves files and sound, and turns an iPad into a second Mac display. See the <a href="/vs/parsec">comparisons</a>.</p>
+      </div>
+      <div class="qa">
+        <h3>Is it secure?</h3>
+        <p>Yes. Connections are end-to-end encrypted, only your own devices get in, links work once, and quick support waits for approval. It's open source, so you can check. Even we can't see your screen, an arrangement we recommend to everyone.</p>
+      </div>
+      <div class="qa">
+        <h3>Can an AI agent use my computer through Glass?</h3>
+        <p>Yes. <code>glass mcp</code> lets Claude Code, Claude Desktop or Cursor use it while you watch, pause and approve. Very good at the work, and very good at waiting to be told it may.</p>
+      </div>
+      <p class="aside">This section was briefly interrupted by a man in a bowler hat who wished to point out that none of these questions had been asked especially frequently. He has been thanked, given a biscuit and shown out.</p>
+    </section>
+
   </main>
 
   {{footer}}
