@@ -302,6 +302,7 @@ impl Video {
                 let _ = tx.send(want);
             }
             if want {
+                super::wake_displays();
                 info!("capture resumed");
             } else {
                 info!("capture paused: nobody is viewing or recording");

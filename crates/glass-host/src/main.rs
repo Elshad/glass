@@ -1651,7 +1651,8 @@ async fn run_host(args: Args) -> Result<()> {
             None,
         )
     } else {
-        // Keep displays (and the system) awake for as long as the host runs.
+        // Keep the system awake for as long as the host runs; displays sleep normally per
+        // OS settings and wake on connect, tab resume, or remote input.
         let awake = platform::keep_awake();
         lid::watch();
         if cfg!(windows) && !gamepad::supported() {

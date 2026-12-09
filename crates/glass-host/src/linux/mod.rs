@@ -42,12 +42,13 @@ pub fn log_dir() -> std::path::PathBuf {
         .join("glass")
 }
 
-/// Blocks idle and sleep while the host runs. `tail --pid` exits with this process,
-/// which releases the inhibitor.
+/// Blocks system sleep while the host runs so viewers can always connect, while letting
+/// displays sleep normally when nobody is interacting. `tail --pid` exits with this
+/// process, which releases the inhibitor.
 pub fn keep_awake() -> Option<std::process::Child> {
     Command::new("systemd-inhibit")
         .args([
-            "--what=idle:sleep",
+            "--what=sleep",
             "--who=Glass",
             "--why=Remote desktop host",
             "--mode=block",

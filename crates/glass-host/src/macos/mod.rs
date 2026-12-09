@@ -33,11 +33,14 @@ pub fn log_dir() -> std::path::PathBuf {
     crate::home().join("Library/Logs/Glass")
 }
 
-/// Sleeping displays vanish from ScreenCaptureKit, so keep them awake while the host runs.
-/// caffeinate exits when this process does.
+/// Keeps the Mac from idle-sleeping while the host runs so viewers can always connect,
+/// while letting displays sleep normally when nobody is interacting. Remote input
+/// (`input::declare_user_active`) resets the display-sleep timer while active, and
+/// `wake_displays` wakes sleeping screens on connect. `caffeinate` exits when this process
+/// does.
 pub fn keep_awake() -> Option<std::process::Child> {
     std::process::Command::new("caffeinate")
-        .args(["-d", "-i", "-w", &std::process::id().to_string()])
+        .args(["-i", "-w", &std::process::id().to_string()])
         .spawn()
         .inspect_err(|e| tracing::warn!("caffeinate: {e}"))
         .ok()

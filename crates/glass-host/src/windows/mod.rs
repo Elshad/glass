@@ -32,7 +32,7 @@ pub mod video;
 use std::process::{Command, Stdio};
 
 use windows::Win32::System::Power::{
-    ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
+    ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
 };
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::core::HSTRING;
@@ -86,11 +86,12 @@ pub fn local_app_data() -> std::path::PathBuf {
         .unwrap_or_else(|| crate::home().join("AppData").join("Local"))
 }
 
-/// Keeps the system and displays awake while the host runs. The request belongs to the
-/// calling thread (the host's main thread), so it lasts until the process exits.
+/// Keeps the system awake while the host runs so viewers can always connect, while letting
+/// displays sleep normally when nobody is interacting. The request belongs to the calling
+/// thread (the host's main thread), so it lasts until the process exits.
 pub fn keep_awake() -> Option<std::process::Child> {
     // SAFETY: no preconditions.
-    if unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED) }.0 == 0 {
+    if unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) }.0 == 0 {
         tracing::warn!("SetThreadExecutionState failed; the computer may sleep");
     }
     None
