@@ -230,6 +230,13 @@ pub(crate) fn tools() -> Value {
           "inputSchema": schema(json!({ "keys": { "type": "string" }, "screenshot_after": after }), &["keys"]) },
         { "name": "open", "description": "Opens an app (by name, e.g. \"Notes\", or bundle id) or a web page (url), bringing it to the front: one step instead of searching for it. Answers with where the keyboard is after. macOS.",
           "inputSchema": schema(json!({ "app": { "type": "string" }, "url": { "type": "string", "description": "A web page, e.g. https://example.com." }, "screenshot_after": after }), &[]) },
+        { "name": "list_apps", "description": "The apps open on the computer: name, bundle id, how many windows, which is in front. Go to one with open (brings it to the front here), or app_link (a link that opens it alone on a phone or tablet). macOS.",
+          "inputSchema": schema(json!({}), &[]) },
+        { "name": "app_link", "description": "Makes a link that opens one app alone on a phone or tablet: the app fills that screen like an app made for it, and nothing else of the computer shows. Give the link to the person to open. Works once, within 15 minutes; the device keeps access for `minutes` (a day if not said). Only from devices on the tailnet unless `anywhere`. Owner only. macOS.",
+          "inputSchema": schema(json!({ "app": { "type": "string", "description": "The app's name or bundle id, e.g. \"Figma\" (see list_apps)." },
+            "minutes": { "type": "integer", "description": "How long the device keeps access once it opens the link (5 to 43200)." },
+            "view_only": { "type": "boolean", "description": "Watch only: no mouse or keyboard." },
+            "anywhere": { "type": "boolean", "description": "Works from any network, not just the tailnet." } }), &["app"]) },
         { "name": "snapshot", "description": "Reads an app's window as text: each element's role, name and value, with a ref (like @k3f9:e12) on each one press or set_value can act on. Cheaper and more exact than a screenshot for ordinary app windows; canvases, games, video and some custom-drawn apps don't show up, so use screenshot for those. Chrome and Electron apps show a page's content only while its window is visible: if you get just the window frame, bring it to the front first (the first snapshot of a Chrome page takes a few seconds longer). The app in front unless you name one. macOS and Windows.",
           "inputSchema": schema(json!({ "app": { "type": "string", "description": "The app's name or bundle id, e.g. \"Mail\" or \"com.apple.mail\" (on Windows, its name or executable, e.g. \"notepad\"); the app in front if left out." },
             "all_windows": { "type": "boolean", "description": "Every window of the app, not just its focused one." },
@@ -417,6 +424,9 @@ pub(crate) fn plan(name: &str, args: &Value) -> Result<Step, String> {
         "type_text" => (json!({ "action": "type", "text": args["text"] }), Show::Done),
         "press_keys" => (json!({ "action": "key", "keys": args["keys"] }), Show::Done),
         "open" => (json!({ "action": "open", "app": args.get("app"), "url": args.get("url") }), Show::Said),
+        "list_apps" => (json!({ "action": "apps" }), Show::Said),
+        "app_link" => (json!({ "action": "app_link", "app": args["app"], "minutes": args.get("minutes"),
+            "view_only": args["view_only"].as_bool().unwrap_or(false), "anywhere": args["anywhere"].as_bool().unwrap_or(false) }), Show::Said),
         "snapshot" => (json!({ "action": "snapshot", "app": args.get("app"),
             "all_windows": args["all_windows"].as_bool().unwrap_or(false), "max_lines": args.get("max_lines"), "find": args.get("find") }), Show::Said),
         "press" => (json!({ "action": "press", "ref": args["ref"] }), Show::Said),
@@ -439,7 +449,7 @@ pub(crate) fn plan(name: &str, args: &Value) -> Result<Step, String> {
 
 /// Tools that only look (no input); the rest need `computer:use`.
 pub(crate) fn looks_only(name: &str) -> bool {
-    matches!(name, "list_displays" | "screenshot" | "wait_for_change" | "snapshot" | "record")
+    matches!(name, "list_displays" | "screenshot" | "wait_for_change" | "snapshot" | "record" | "list_apps")
 }
 
 /// An action's result as MCP content.

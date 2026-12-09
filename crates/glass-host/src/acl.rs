@@ -82,7 +82,7 @@ pub fn effective() -> Vec<Rule> {
         .into_iter()
         .map(|matcher| Rule {
             matcher,
-            scope,
+            scope: scope.clone(),
             duration_secs: None,
         })
         .collect()
@@ -129,7 +129,7 @@ pub fn decide(rules: &[Rule], email: &str, groups: &[String]) -> Option<(Scope, 
         .map(|r| {
             let d = r.duration_secs.map_or(DEFAULT_GRANT, Duration::from_secs);
             (
-                r.scope,
+                r.scope.clone(),
                 d.clamp(crate::access::MIN_GRANT, crate::access::MAX_GRANT),
             )
         })

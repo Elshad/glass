@@ -272,6 +272,14 @@
     .panel [data-checked] { background: rgb(92 178 255 / 0.12); }
     .panel [data-checked][data-highlighted] { background: rgb(92 178 255 / 0.2); }
     .panel [data-checked] .meta { color: var(--accent); }
+    .panel .current { background: rgb(92 178 255 / 0.12); }
+    .panel .current[data-highlighted] { background: rgb(92 178 255 / 0.2); }
+    .panel .current .meta { color: var(--accent); }
+    /* An app's windows: long titles end in an ellipsis rather than widen the menu. */
+    .panel.app-windows-list .label { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .panel.app-windows-list .meta:not(.kbd) { flex: none; white-space: nowrap; }
+    .app-icon { flex: none; width: 20px; height: 20px; margin-inline-end: 10px; object-fit: contain; }
+    :is(#sheet, #card) .row .app-icon { width: 28px; height: 28px; margin-inline-end: 12px; }
     .panel .text { display: flex; flex: 1; min-width: 0; justify-content: space-between; align-items: baseline; gap: 16px; }
     .panel .danger { color: var(--danger); }
     .panel .danger .meta { color: var(--text-dim); }
@@ -391,6 +399,21 @@
     }
     .toast .close:hover { background: var(--surface-hover); color: var(--text); }
     .toast .close svg { width: 14px; height: 14px; }
+
+    /* An app link (#a=): the app alone. Nothing about displays, machines or the rest of the computer. */
+    body.app-mode :is(#btn-machines, #btn-displays, #tb-together, #tb-tools, #btn-files, #thumbs, #thumbs-show, #zoom-pill) { display: none !important; }
+    #app-notice {
+      position: fixed; left: 50%; top: 50%; translate: -50% -50%; z-index: 20;
+      width: min(340px, calc(100vw - 32px)); box-sizing: border-box; padding: 20px; border-radius: var(--radius);
+      display: grid; gap: 14px; text-align: center; animation: rise 300ms var(--ease-out);
+    }
+    #app-notice p { margin: 0; font-size: 15px; line-height: 1.4; }
+    #app-notice button {
+      padding: 10px 16px; border: 0; border-radius: var(--radius-sm); background: var(--accent);
+      color: var(--accent-ink); font: inherit; font-weight: 650; cursor: pointer;
+    }
+    #app-notice button:hover { filter: brightness(1.08); }
+    #app-notice button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
     /* Confirmations (ui-sdk's confirm(), rendered by the overlay host). */
     [data-slot="alert-dialog-content"]::backdrop { background: rgb(0 0 0 / 0.45); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }

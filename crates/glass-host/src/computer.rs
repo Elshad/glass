@@ -1009,6 +1009,19 @@ pub enum Action {
     RunCommand { command: String, cwd: Option<String>, timeout_ms: Option<u64>, stdin: Option<String> },
     /// Opens an app (name or bundle id) or a web page.
     Open { app: Option<String>, url: Option<String> },
+    /// The apps running here, with their windows and which is in front.
+    Apps,
+    /// A link that opens one app alone on a phone or tablet (`glass link --app`). Owner only.
+    AppLink {
+        app: String,
+        /// How long the device keeps access once it opens the link (minutes; a day if not said).
+        minutes: Option<u64>,
+        #[serde(default)]
+        view_only: bool,
+        /// Works from any network (through glassdesk.dev), not just the tailnet.
+        #[serde(default)]
+        anywhere: bool,
+    },
 }
 
 impl Action {
@@ -1032,6 +1045,8 @@ impl Action {
             Action::Record { .. } => ("record", true),
             Action::RunCommand { .. } => ("run_command", false),
             Action::Open { .. } => ("open", false),
+            Action::Apps => ("apps", true),
+            Action::AppLink { .. } => ("app_link", false),
         }
     }
 
@@ -1049,6 +1064,8 @@ impl Action {
             Action::Type { text } => format!("{} characters", text.chars().count()),
             Action::RunCommand { command, .. } => format!("{} characters", command.chars().count()),
             Action::Open { app, url } => app.clone().or_else(|| url.clone()).unwrap_or_default(),
+            Action::Apps => String::new(),
+            Action::AppLink { app, .. } => app.clone(),
             Action::Snapshot { app, .. } => app.clone().unwrap_or_default(),
             Action::Press { target } => target.clone(),
             Action::SetValue { target, text } => format!("{target}: {} characters", text.chars().count()),
@@ -1161,6 +1178,8 @@ async fn run(action: Action) -> Result<Value, Refused> {
         },
         Action::RunCommand { command, cwd, timeout_ms, stdin } => crate::shell::run(command, cwd, timeout_ms, stdin).await,
         Action::Open { app, url } => crate::launch::open(app, url).await,
+        Action::Apps => crate::launch::apps().await,
+        Action::AppLink { app, minutes, view_only, anywhere } => crate::launch::app_link(app, minutes, view_only, anywhere).await,
     }
 }
 

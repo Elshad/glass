@@ -50,6 +50,9 @@ struct Stream {
     width: usize,
     /// A single window rather than a display (`display` then describes the window).
     window: bool,
+    /// Only this app's windows on the display (an app link's session): its process id, and
+    /// the points at the display's top left out.
+    app: Option<(i32, f64)>,
     /// The most frames its display can show (its refresh rate, capped by `--fps`).
     refresh: u32,
     /// Captured in Display P3 (a wide-colour display).
@@ -92,12 +95,24 @@ fn same_width(running: usize, wanted: usize) -> bool {
 enum Target<'a> {
     Display(&'a Display),
     Window(&'a Window),
+    /// One app's windows on a display, less `top` points of it.
+    App(&'a Display, i32, f64),
 }
 
 impl Target<'_> {
     fn info(&self) -> DisplayInfo {
         match self {
             Target::Display(d) => d.info.clone(),
+            // The part below the menu bar.
+            Target::App(d, _, top) => {
+                let scale = d.info.height as f64 / d.info.points_height.max(1.0);
+                DisplayInfo {
+                    y: d.info.y + top,
+                    points_height: d.info.points_height - top,
+                    height: d.info.height - ((top * scale).round() as usize & !1),
+                    ..d.info.clone()
+                }
+            }
             Target::Window(w) => w.stream_info(),
         }
     }
@@ -106,6 +121,7 @@ impl Target<'_> {
         match self {
             Target::Display(d) => Source::Display(&d.sc),
             Target::Window(w) => Source::Window(&w.sc),
+            Target::App(d, pid, top) => Source::App(&d.sc, *pid, *top),
         }
     }
 }
@@ -242,6 +258,9 @@ impl Video {
                 vec![Target::Display(displays.iter().find(|d| d.info.id == id).context("unknown display")?)]
             }
             Layout::Single(None) => vec![Target::Display(displays.first().context("no displays")?)],
+            Layout::App { display, pid, top } => {
+                vec![Target::App(displays.iter().find(|d| d.info.id == display).context("the app's display is gone")?, pid, top)]
+            }
             Layout::All => {
                 // Match System Settings › Displays › Arrange: left to right, then top to bottom.
                 let mut all: Vec<&Display> = displays.iter().take(MAX_STREAMS).collect();
@@ -366,7 +385,7 @@ impl Video {
         // The display's own refresh (120 Hz ProMotion, a 144 Hz monitor…), within --fps; a
         // window follows the main display.
         let display_id = match target {
-            Target::Display(d) => d.info.id,
+            Target::Display(d) | Target::App(d, ..) => d.info.id,
             Target::Window(_) => objc2_core_graphics::CGMainDisplayID(),
         };
         let refresh = capture::refresh_rate(display_id).min(self.config.fps.max(1) as u32);
@@ -416,6 +435,10 @@ impl Video {
         )?;
         let id = info.id;
         let window = matches!(target, Target::Window(_));
+        let app = match target {
+            Target::App(_, pid, top) => Some((*pid, *top)),
+            _ => None,
+        };
         info!(
             "stream {index}: {} {id} at {width}x{height} @ {fps}fps (display {refresh} Hz{}, {})",
             if window { "window" } else { "display" },
@@ -437,6 +460,7 @@ impl Video {
             activity: Default::default(),
             width,
             window,
+            app,
             refresh,
             p3,
             slept: Default::default(),
@@ -472,9 +496,10 @@ impl Video {
                     None => continue,
                 }
             } else {
-                match displays.iter().find(|d| d.info.id == id) {
-                    Some(d) => Target::Display(d),
-                    None => continue,
+                match (displays.iter().find(|d| d.info.id == id), streams[index].app) {
+                    (Some(d), Some((pid, top))) => Target::App(d, pid, top),
+                    (Some(d), None) => Target::Display(d),
+                    (None, _) => continue,
                 }
             };
             let audio = (index == 0).then(|| self.audio.clone());
@@ -701,7 +726,11 @@ impl VideoSource for Video {
                     Ok(list) => match list.iter().find(|d| d.info.id == id) {
                         Some(display) => {
                             let audio = (index == 0).then(|| self.audio.clone());
-                            self.start(index as u8, &Target::Display(display), audio)
+                            let target = match s.app {
+                                Some((pid, top)) => Target::App(display, pid, top),
+                                None => Target::Display(display),
+                            };
+                            self.start(index as u8, &target, audio)
                         }
                         None => Err(anyhow::anyhow!("display {id} isn't back yet")),
                     },

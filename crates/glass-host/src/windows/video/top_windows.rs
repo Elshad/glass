@@ -89,6 +89,7 @@ pub fn list() -> Vec<WindowInfo> {
         out.push(WindowInfo {
             id,
             app,
+            bundle: None,
             title,
             width: (r - l) as usize & !1,
             height: (b - t) as usize & !1,

@@ -46,6 +46,102 @@ pub async fn open(app: Option<String>, url: Option<String>) -> Result<Value, Ref
     Ok(json!({ "text": format!("Opened {what}.") }))
 }
 
+/// The apps running here (those with a Dock icon): name, bundle id, how many windows, and
+/// which is in front. Agents limited to some apps see only those. macOS.
+#[cfg(target_os = "macos")]
+pub async fn apps() -> Result<Value, Refused> {
+    let only: Option<Vec<String>> = match crate::grants::current() {
+        crate::grants::Actor::Agent(g) => g.apps.clone(),
+        crate::grants::Actor::Owner => None,
+    };
+    let list = tokio::task::spawn_blocking(move || {
+        use objc2_app_kit::{NSApplicationActivationPolicy, NSWorkspace};
+        let mut list = Vec::new();
+        for app in NSWorkspace::sharedWorkspace().runningApplications().iter() {
+            if app.activationPolicy() != NSApplicationActivationPolicy::Regular || app.isTerminated() {
+                continue;
+            }
+            let Some(bundle) = app.bundleIdentifier().map(|b| b.to_string()) else { continue };
+            if bundle == "dev.glassdesk.app" || only.as_ref().is_some_and(|o| !o.contains(&bundle)) {
+                continue;
+            }
+            let name = app.localizedName().map(|n| n.to_string()).unwrap_or_else(|| bundle.clone());
+            let windows = crate::platform::ax::window_tops(app.processIdentifier()).len();
+            list.push(json!({ "name": name, "bundle": bundle, "windows": windows, "front": app.isActive(), "hidden": app.isHidden() }));
+        }
+        list
+    })
+    .await
+    .map_err(|e| Refused(e.to_string()))?;
+    let lines: Vec<String> = list
+        .iter()
+        .map(|a| {
+            let n = a["windows"].as_u64().unwrap_or(0);
+            let mut what = vec![match n {
+                0 => "no windows".to_string(),
+                1 => "1 window".to_string(),
+                n => format!("{n} windows"),
+            }];
+            if a["front"] == true {
+                what.push("in front".into());
+            }
+            if a["hidden"] == true {
+                what.push("hidden".into());
+            }
+            format!("{} ({}): {}", a["name"].as_str().unwrap_or(""), a["bundle"].as_str().unwrap_or(""), what.join(", "))
+        })
+        .collect();
+    let text = if lines.is_empty() {
+        "No apps are open.".to_string()
+    } else {
+        format!("{}\n\nBring one to the front with open, or get a link that opens it alone on a phone or tablet with app_link.", lines.join("\n"))
+    };
+    Ok(json!({ "text": text, "apps": list }))
+}
+
+#[cfg(not(target_os = "macos"))]
+pub async fn apps() -> Result<Value, Refused> {
+    Err(Refused("Listing apps works on macOS only for now.".into()))
+}
+
+/// A link that opens `app` alone, filling a phone's or tablet's screen (`glass link
+/// --app`). Only the owner makes links: an agent under a grant can't hand out access.
+pub async fn app_link(app: String, minutes: Option<u64>, view_only: bool, anywhere: bool) -> Result<Value, Refused> {
+    if let crate::grants::Actor::Agent(_) = crate::grants::current() {
+        return Err(Refused("Only the computer's owner can make links. Ask the person with request_help.".into()));
+    }
+    if !cfg!(target_os = "macos") {
+        return Err(Refused("App links work on a Mac for now.".into()));
+    }
+    let query = app.clone();
+    let bundle = tokio::task::spawn_blocking(move || crate::app_session::resolve(&query))
+        .await
+        .ok()
+        .flatten()
+        .ok_or_else(|| Refused(format!("No app called {app:?} on this computer.")))?;
+    let grant = std::time::Duration::from_secs(minutes.unwrap_or(24 * 60).saturating_mul(60));
+    let made = tokio::task::spawn_blocking(move || {
+        let base = crate::status::read().and_then(|s| s.url).ok_or_else(|| anyhow::anyhow!("Glass isn't ready yet"))?;
+        // This computer's own address only works on its tailnet; without one, any network.
+        let anywhere = anywhere || !base.starts_with("https://");
+        let scope = crate::access::Scope { view_only, app: Some(bundle), ..Default::default() };
+        crate::make_link(&base, grant, anywhere, scope).map(|(url, link)| (url, link, anywhere))
+    })
+    .await
+    .map_err(|e| Refused(e.to_string()))?
+    .map_err(|e| Refused(format!("{e:#}")))?;
+    let (url, link, anywhere) = made;
+    let name = crate::app_session::display_name(link.scope.app.as_deref().unwrap_or_default());
+    let text = format!(
+        "{url}\n\nOpens {name} alone, filling the screen of the device that opens it ({}). Works once, within {}; that device keeps access for {}.{}",
+        link.scope.describe(),
+        crate::access::describe(crate::access::LINK_TTL),
+        crate::access::describe(link.grant),
+        if anywhere { "" } else { " Only from devices on the tailnet." },
+    );
+    Ok(json!({ "text": text, "url": url }))
+}
+
 /// Protected apps never; an agent limited to some apps, only those.
 fn allowed(g: &crate::grants::Grant, bundle: &str) -> Result<(), Refused> {
     if crate::grants::PROTECTED_APPS.contains(&bundle) {
@@ -78,8 +174,15 @@ async fn run(_: Vec<String>) -> Result<(), Refused> {
 /// An app's bundle id, from its bundle id or its name (as in /Applications).
 #[cfg(target_os = "macos")]
 async fn resolve(app: &str) -> Option<String> {
+    let app = app.to_string();
+    tokio::task::spawn_blocking(move || find_bundle(&app)).await.ok().flatten()
+}
+
+/// An app's bundle id, from its bundle id or its name (as in /Applications). Blocks.
+#[cfg(target_os = "macos")]
+pub fn find_bundle(app: &str) -> Option<String> {
     let app = app.trim_end_matches(".app").to_string();
-    tokio::task::spawn_blocking(move || {
+    {
         use objc2_app_kit::NSWorkspace;
         use objc2_foundation::NSString;
         let ws = NSWorkspace::sharedWorkspace();
@@ -99,10 +202,7 @@ async fn resolve(app: &str) -> Option<String> {
             }
         }
         None
-    })
-    .await
-    .ok()
-    .flatten()
+    }
 }
 
 #[cfg(target_os = "macos")]

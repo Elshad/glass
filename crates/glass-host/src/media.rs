@@ -59,6 +59,9 @@ pub struct EncodedFrame {
 pub struct WindowInfo {
     pub id: u32,
     pub app: String,
+    /// The app's bundle id (macOS), for its icon.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bundle: Option<String>,
     pub title: String,
     /// Pixel size.
     pub width: usize,
@@ -80,6 +83,10 @@ pub enum Layout {
     All,
     /// One window, by `WindowInfo::id`.
     Window(u32),
+    /// One app's windows (by process id) on one display, nothing else of it: an app link's
+    /// session (`crate::app_session`, macOS).
+    /// `top`: points at the display's top left out (its menu bar).
+    App { display: u32, pid: i32, top: f64 },
 }
 
 /// A source of encoded display streams (the platform capturer, or the test pattern).

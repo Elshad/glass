@@ -193,7 +193,7 @@ impl GlassApp {
     fn make_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let f = &self.link;
         let grant = Duration::from_secs(GRANTS[f.grant].1);
-        let scope = Scope { view_only: !f.control, files: f.files, clipboard: f.clipboard, ask: f.ask, passkey: f.passkey, support: false };
+        let scope = Scope { view_only: !f.control, files: f.files, clipboard: f.clipboard, ask: f.ask, passkey: f.passkey, support: false, app: None };
         let on_tailnet = self.store.read(cx).snap.url().is_some_and(|u| u.starts_with("https://"));
         // A link to this computer's own address only works on its tailnet.
         let anywhere = !(on_tailnet && f.tailnet_only);

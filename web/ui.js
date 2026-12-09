@@ -31,6 +31,16 @@ const storageSet = (key, value) => {
 
 const span = (className, text) => Object.assign(document.createElement('span'), { className, textContent: text });
 // `kbd`: the meta is a keyboard shortcut, left out on touch screens.
+const BLANK_ICON = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+
+// An app's icon before an item's text (decorative: the label names the app).
+function withIcon(el, src) {
+  if (!src) return el;
+  const img = Object.assign(document.createElement('img'), { className: 'app-icon', src, alt: '', width: 20, height: 20, decoding: 'async' });
+  el.prepend(img);
+  return el;
+}
+
 function itemText(el, label, meta, { kbd = false } = {}) {
   const text = span('text', '');
   text.append(span('label', label));
@@ -70,7 +80,7 @@ export function radioGroup(name, value, entries, onChoose, heading) {
   group.setAttribute('name', name);
   if (heading) group.append(menuHeading(heading));
   for (const entry of entries) {
-    const el = itemText(document.createElement('ui-menu-radio-item'), entry.label, entry.meta);
+    const el = withIcon(itemText(document.createElement('ui-menu-radio-item'), entry.label, entry.meta), entry.icon);
     el.setAttribute('value', String(entry.value));
     el.setAttribute('close-on-select', '');
     if (entry.title) el.title = entry.title;
@@ -161,7 +171,7 @@ function sheetRows(panel, done) {
       });
       row(field);
     } else if (tag === 'ui-menu-item' && item.sheet) {
-      const b = button(label, meta, { danger: item.classList.contains('danger'), disabled: item.sheet.disabled });
+      const b = withIcon(button(label, meta, { danger: item.classList.contains('danger'), disabled: item.sheet.disabled, checked: item.classList.contains('current') }), item.querySelector('.app-icon')?.src);
       b.addEventListener('click', (e) => {
         done();
         item.sheet.select?.(e);
@@ -172,7 +182,7 @@ function sheetRows(panel, done) {
       if (title) heading(title);
       else group = null;
       for (const entry of entries) {
-        const b = button(entry.label, entry.meta, { disabled: entry.disabled, checked: value != null && String(entry.value) === String(value) });
+        const b = withIcon(button(entry.label, entry.meta, { disabled: entry.disabled, checked: value != null && String(entry.value) === String(value) }), entry.icon);
         b.addEventListener('click', () => {
           done();
           onChoose(entry.value, false);
@@ -181,11 +191,14 @@ function sheetRows(panel, done) {
       }
       group = null;
     } else if (tag === 'ui-menu-sub') {
+      // An app's windows: a group of their own, under the app's name.
+      const apps = item.classList.contains('app-windows');
       heading(item.querySelector('ui-menu-sub-trigger')?.getAttribute('label') ?? '');
       const content = item.querySelector('ui-menu-sub-content');
       for (const sub of content?.children ?? []) {
         if (sub.localName !== 'ui-menu-item' || !sub.sheet) continue;
-        const b = button(sub.getAttribute('label') ?? '', sub.querySelector('.meta')?.textContent, { danger: true });
+        const b = button(sub.getAttribute('label') ?? '', sub.querySelector('.meta')?.textContent, { danger: !apps, checked: sub.classList.contains('current') });
+        if (apps) withIcon(b, item.querySelector('ui-menu-sub-trigger .app-icon')?.src);
         b.addEventListener('click', (e) => {
           done();
           sub.sheet.select?.(e);
@@ -621,12 +634,43 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
       if (!windowList?.length) {
         items.push(menuHeading('Apps · show one window on its own'), menuItem(windowList ? 'No windows' : 'Looking for windows…', '', null, { disabled: true }));
       } else {
-        const windows = windowList.map((w) => {
-          const meta = w.title && w.title !== w.app ? w.title : `${w.width}×${w.height}`;
-          return { value: w.id, label: w.app, meta: meta.length > 32 ? `${meta.slice(0, 31)}…` : meta, title: `${w.app} — ${w.title}` };
-        });
-        const currentWindow = streamed.length === 1 && windowList.some((w) => w.id === streamed[0]) ? streamed[0] : null;
-        items.push(radioGroup('window', currentWindow, windows, (id) => { if (streamed[0] !== id) onSelectWindow?.(id); }, 'Apps · show one window on its own'));
+        const current = streamed.length === 1 && windowList.some((w) => w.id === streamed[0]) ? streamed[0] : null;
+        const pick = (id) => { if (streamed[0] !== id) onSelectWindow?.(id); };
+        const clip = (s, n = 32) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+        // One row per app, in the order of its frontmost window; an app with several
+        // windows opens to them.
+        const apps = new Map();
+        for (const w of windowList) {
+          const key = w.bundle || w.app;
+          if (!apps.has(key)) apps.set(key, []);
+          apps.get(key).push(w);
+        }
+        // A blank where an app has no icon, so the names line up.
+        const iconOf = (w) => windowIcons[w.bundle] ?? (Object.keys(windowIcons).length ? BLANK_ICON : undefined);
+        const windowItem = (w, label, meta, icon = iconOf(w)) => {
+          const el = withIcon(menuItem(label, clip(meta), () => pick(w.id)), icon);
+          el.title = `${w.app} — ${w.title}`;
+          el.classList.toggle('current', w.id === current);
+          return el;
+        };
+        items.push(menuHeading('Apps · show one window on its own'));
+        for (const wins of apps.values()) {
+          const [first] = wins;
+          if (wins.length === 1) {
+            items.push(windowItem(first, first.app, first.title && first.title !== first.app ? first.title : `${first.width}×${first.height}`));
+            continue;
+          }
+          const sub = document.createElement('ui-menu-sub');
+          sub.classList.add('app-windows');
+          const trigger = withIcon(itemText(document.createElement('ui-menu-sub-trigger'), first.app, `${wins.length} windows ›`), iconOf(first));
+          trigger.classList.toggle('current', wins.some((w) => w.id === current));
+          const content = document.createElement('ui-menu-sub-content');
+          content.className = 'panel glass app-windows-list';
+          // The app's icon is on the row that opened this; here the windows' titles.
+          content.append(...wins.map((w) => windowItem(w, w.title || first.app, `${w.width}×${w.height}`, null)));
+          sub.append(trigger, content);
+          items.push(sub);
+        }
       }
     }
     lastDisplays = [displays, streamed];
@@ -755,6 +799,7 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
   let sharpMode = 'off';
   let windowsAvailable = false;
   let windowList = null;
+  let windowIcons = {}; // bundle id → icon, kept across lists (the host sends each once per list)
 
   /** Names displays by where they sit in the macOS arrangement: Left / Right, Top / Bottom. */
 
@@ -831,6 +876,18 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
     hideAuth() {
       auth.classList.add('hidden');
     },
+    /**
+     * An app link: the app fills the screen, so the toolbar starts tucked away (without
+     * remembering that for this computer's other links), and what's about displays,
+     * machines or the rest of the computer goes.
+     */
+    setAppMode() {
+      document.body.classList.add('app-mode');
+      toolbar.classList.add('tucked');
+      toolbar.inert = true;
+      toolbarShow.classList.remove('hidden');
+      closeMenus();
+    },
     /** Guests (signed in with a magic link) can't switch machines. */
     setGuest(guest) {
       $('btn-machines').classList.toggle('hidden', guest);
@@ -869,8 +926,9 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
       windowsAvailable = on;
       if (lastDisplays) renderDisplays(...lastDisplays);
     },
-    renderWindows(list) {
+    renderWindows(list, icons) {
       windowList = list;
+      if (icons) windowIcons = { ...windowIcons, ...icons };
       if (lastDisplays) renderDisplays(...lastDisplays);
     },
     setResolution(mode) {

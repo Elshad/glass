@@ -485,6 +485,7 @@ async fn session(incoming: IncomingSession, shared: Arc<Shared>) -> Result<()> {
     // Older viewers stay on the reports. Its acks also say when frames are gone
     // (crate::flow).
     let acking = Arc::new(AtomicBool::new(false));
+    let app_gate = Arc::new(AppGate::default());
     let mut ack_rate: Option<crate::rate::AckRate> = None;
     let mut last_cap = None;
     let cap = AckCap(ACK_CAP_KEYS + flow.id());
@@ -566,7 +567,7 @@ async fn session(incoming: IncomingSession, shared: Arc<Shared>) -> Result<()> {
                         continue;
                     }
                     let Some(next_id) = next_frame_id.get_mut(frame.stream as usize) else { continue };
-                    if authed.load(Ordering::Relaxed) && video_on.load(Ordering::Relaxed) {
+                    if authed.load(Ordering::Relaxed) && video_on.load(Ordering::Relaxed) && app_gate.allows_video() {
                         let bit = 1u8 << (frame.stream as usize).min(7);
                         if keyed.load(Ordering::Relaxed) & bit == 0 {
                             // The first display first: others wait for its first picture, then
@@ -596,7 +597,7 @@ async fn session(incoming: IncomingSession, shared: Arc<Shared>) -> Result<()> {
                 }
                 changed = cursor.changed(), if local_cursor.load(Ordering::Relaxed) => {
                     // (The sender lives as long as the host.)
-                    if changed.is_ok() && authed.load(Ordering::Relaxed) && video_on.load(Ordering::Relaxed) {
+                    if changed.is_ok() && authed.load(Ordering::Relaxed) && video_on.load(Ordering::Relaxed) && app_gate.allows_video() {
                         let pos = *cursor.borrow_and_update();
                         let dgram = pos.datagram(driver);
                         link.other(dgram.len());
@@ -690,6 +691,7 @@ async fn session(incoming: IncomingSession, shared: Arc<Shared>) -> Result<()> {
                         text_focus: text_focus.clone(),
                         driver,
                         acking: acking.clone(),
+                        app: app_gate.clone(),
                     };
                     // The control stream is the session: without it the viewer is off the list,
                     // where nothing can disconnect it, so its video and input must end too.
@@ -720,6 +722,7 @@ async fn session(incoming: IncomingSession, shared: Arc<Shared>) -> Result<()> {
                         text_focus: text_focus.clone(),
                         driver,
                         acking: acking.clone(),
+                        app: app_gate.clone(),
                     };
                     tokio::spawn(async move {
                         if let Err(e) = uni_stream(ctx, stream).await {
@@ -764,6 +767,29 @@ struct SessionCtx {
     driver: u64,
     /// The viewer acknowledges frames: its bitrate comes from those, not its reports.
     acking: Arc<AtomicBool>,
+    /// An app link's session: what of it is showing (`crate::app_session`).
+    app: Arc<AppGate>,
+}
+
+/// An app link's session gets the app's picture and input to the app, and nothing until
+/// the app is on its display.
+#[derive(Default)]
+struct AppGate {
+    /// This session came in on an app link.
+    only: AtomicBool,
+    /// The app is what's streamed.
+    showing: AtomicBool,
+    /// The app's process (0 before it's open).
+    pid: std::sync::atomic::AtomicI32,
+    /// When it was last brought to the front for this viewer's input (ms since the session's
+    /// start), so a burst of keys asks once.
+    raised: std::sync::atomic::AtomicU64,
+}
+
+impl AppGate {
+    fn allows_video(&self) -> bool {
+        !self.only.load(Ordering::Relaxed) || self.showing.load(Ordering::Relaxed)
+    }
 }
 
 /// Whether a new viewer's screen size has settled. Frames wait for it. It either says its size
@@ -901,6 +927,13 @@ async fn control(
     };
     let expected = control::load_or_create_token(&shared.token_file).unwrap_or_default();
     let access_file = crate::access::file_for(&shared.token_file);
+    // An app link (or the pass one gave) is for that app alone, even on the owner's own
+    // tailnet device: the owner opened it to get the app, not the whole computer.
+    let app_credential = link
+        .as_deref()
+        .and_then(|l| crate::access::link_scope(&access_file, l))
+        .or_else(|| pass.as_deref().and_then(|p| crate::access::check_pass(&access_file, p)).map(|v| v.scope))
+        .is_some_and(|s| s.app.is_some());
     // Owner credentials first, so a tailnet device opening a link doesn't use it up.
     let mut auth = None;
     if !expected.is_empty()
@@ -916,6 +949,7 @@ async fn control(
     // A relayed address stays excluded: over WebRTC it is public.
     if auth.is_none()
         && hello_ok
+        && !app_credential
         && ctx.relayed.is_none()
         && (crate::testmode::enabled() || tailscale::is_tailscale_ip(peer))
     {
@@ -1254,6 +1288,18 @@ async fn control(
         }
     }
 
+    // An app link: nothing but the app, from the first picture (none until it's showing).
+    let app_bundle = match &auth {
+        Auth::Guest { scope, .. } | Auth::TailnetGuest { scope, .. } => scope.app.clone(),
+        _ => None,
+    };
+    let app_only = app_bundle.is_some();
+    if app_only {
+        ctx.app.only.store(true, Ordering::Relaxed);
+        if let Some(r) = &ctx.relayed {
+            crate::remote::bridge_watching(r.bridge, false);
+        }
+    }
     let _ = ctx.perms.set(perms);
     if hello_acks {
         ctx.acking.store(true, Ordering::Relaxed);
@@ -1311,6 +1357,7 @@ async fn control(
             crate::refresh::set(self.0, None);
             end_fit(self.0, self.1.clone());
             end_extend(self.0, self.1.clone());
+            end_app(self.0, self.1.clone());
         }
     }
     let _viewport = ViewportGuard(viewport_id, ctx.shared.clone());
@@ -1371,25 +1418,32 @@ async fn control(
             recheck_guest(ctx.conn.clone(), move || crate::access::pass_expiry(&file, &pass).is_some());
         }
         Auth::TailnetGuest { login, scope } => {
-            let (login, scope) = (login.clone(), *scope);
-            recheck_guest(ctx.conn.clone(), move || crate::acl::tailnet_guest_scope(&login) == Some(scope));
+            let (login, scope) = (login.clone(), scope.clone());
+            recheck_guest(ctx.conn.clone(), move || crate::acl::tailnet_guest_scope(&login).as_ref() == Some(&scope));
         }
         Auth::Token | Auth::Tailnet => {}
     }
 
-    let displays = {
+    // An app link sees none of the displays.
+    let displays = if app_only {
+        Vec::new()
+    } else {
         let shared = shared.clone();
         tokio::task::spawn_blocking(move || shared.video.displays())
             .await?
             .unwrap_or_default()
     };
+    let app_info = match app_bundle.clone() {
+        Some(b) => tokio::task::spawn_blocking(move || crate::app_session::info(&b)).await.ok(),
+        None => None,
+    };
     let features = control::Features {
         viewer_typing_v1: cfg!(windows),
-        privacy: crate::privacy::supported(),
+        privacy: crate::privacy::supported() && !app_only,
         gamepad: crate::gamepad::supported(),
         mic: crate::mic::supported(),
         mic_install: perms.owner && !crate::mic::supported(),
-        windows: shared.video.supports_windows(),
+        windows: shared.video.supports_windows() && !app_only,
         terminal,
         chats: terminal && perms.owner,
         restart: true,
@@ -1406,9 +1460,9 @@ async fn control(
         push: crate::push::public_key(),
         browse: perms.owner && perms.files,
         nack: true,
-        extend: cfg!(target_os = "macos") || crate::testmode::enabled(),
+        extend: (cfg!(target_os = "macos") || crate::testmode::enabled()) && !app_only,
         extend_ack: true,
-        fit: cfg!(target_os = "macos") || crate::testmode::enabled(),
+        fit: (cfg!(target_os = "macos") || crate::testmode::enabled()) && !app_only,
         support: crate::support::is_host()
             || matches!(&auth, Auth::Guest { scope, .. } if scope.support),
         cursor: crate::cursor::active(),
@@ -1423,7 +1477,7 @@ async fn control(
     }
     let welcome = ServerMsg::Welcome {
         displays,
-        streams: shared.video.streams(),
+        streams: if app_only { Vec::new() } else { shared.video.streams() },
         audio: crate::audio::SUPPORTED,
         host_os: if crate::testmode::enabled() {
             crate::testmode::host_os()
@@ -1438,6 +1492,7 @@ async fn control(
         accent: settings.accent.clone(),
         computer: computer_name().to_owned(),
         codec: crate::codec::current(),
+        app: app_info,
     };
     control::write_json(&mut send, &welcome).await?;
     // The first keyframe goes out at this viewer's size: it sends its viewport as soon as
@@ -1465,7 +1520,9 @@ async fn control(
         control::write_json(&mut send, &ServerMsg::Recording { on: true, path }).await?;
     }
     // With its artwork (20 KB): after the first picture has had the link to itself.
-    if let Some(info) = crate::now_playing::current() {
+    if !app_only
+        && let Some(info) = crate::now_playing::current()
+    {
         let tx = ctx.ctl_tx.clone();
         tokio::spawn(async move {
             tokio::time::sleep(NOW_PLAYING_AFTER).await;
@@ -1543,6 +1600,31 @@ async fn control(
         };
         match msg {
             ClientMsg::Hello { .. } | ClientMsg::Passkey(_) => {}
+            // An app link is the app alone: nothing that shows or reaches the rest.
+            ClientMsg::SelectDisplay { .. }
+            | ClientMsg::ShowAll
+            | ClientMsg::SelectWindow { .. }
+            | ClientMsg::ListWindows
+            | ClientMsg::Thumbs
+            | ClientMsg::Fit { .. }
+            | ClientMsg::Extend { .. }
+            | ClientMsg::Sas
+            | ClientMsg::Media { .. }
+            | ClientMsg::PickFiles
+            | ClientMsg::Wake { .. }
+            | ClientMsg::Agent { .. }
+            | ClientMsg::AgentAnswer { .. }
+            | ClientMsg::Record { .. }
+            | ClientMsg::Privacy { .. }
+            | ClientMsg::Restart { .. }
+                if app_only =>
+            {
+                refuse("This link is for one app.")
+            }
+            ClientMsg::App { size } => match &app_bundle {
+                Some(bundle) => app_start(&ctx, session_id, bundle, size).await?,
+                _ => refuse("This isn't an app link."),
+            },
             ClientMsg::LocalCursor { on } => {
                 let was = ctx.local_cursor.load(Ordering::Relaxed);
                 cursor_viewer.set(on);
@@ -1586,7 +1668,7 @@ async fn control(
             ClientMsg::Video { on } => {
                 ctx.video_on.store(on, Ordering::Relaxed);
                 if let Some(r) = &ctx.relayed {
-                    crate::remote::bridge_watching(r.bridge, on);
+                    crate::remote::bridge_watching(r.bridge, on && ctx.app.allows_video());
                 }
                 if on {
                     shared.video.request_keyframe(None);
@@ -1891,12 +1973,21 @@ async fn control(
                 let shared = shared.clone();
                 let tx = ctx.ctl_tx.clone();
                 tokio::spawn(async move {
-                    let windows = tokio::task::spawn_blocking(move || shared.video.windows())
-                        .await
-                        .ok()
-                        .and_then(|r| r.ok())
-                        .unwrap_or_default();
-                    let _ = tx.send(ServerMsg::Windows { windows });
+                    let (windows, icons) = tokio::task::spawn_blocking(move || {
+                        let windows = shared.video.windows().unwrap_or_default();
+                        let mut icons = std::collections::HashMap::new();
+                        for b in windows.iter().filter_map(|w| w.bundle.as_deref()) {
+                            if !icons.contains_key(b)
+                                && let Some(icon) = crate::app_session::menu_icon(b)
+                            {
+                                icons.insert(b.to_string(), icon);
+                            }
+                        }
+                        (windows, icons)
+                    })
+                    .await
+                    .unwrap_or_default();
+                    let _ = tx.send(ServerMsg::Windows { windows, icons });
                 });
             }
             ClientMsg::SelectWindow { id } => set_layout(&ctx, Layout::Window(id)).await?,
@@ -2392,11 +2483,13 @@ async fn watch_displays(shared: Arc<Shared>) {
 pub fn restore_displays() {
     let fit = FIT.lock().unwrap_or_else(|e| e.into_inner()).take();
     let extended = std::mem::take(&mut *EXTENDED.lock().unwrap_or_else(|e| e.into_inner()));
-    if fit.is_some() || !extended.is_empty() {
+    let app = APP.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if fit.is_some() || !extended.is_empty() || app.is_some() {
         info!("putting the displays back before stopping");
     }
     drop(fit);
     drop(extended);
+    drop(app);
 }
 
 /// When a session ends, its "fit this device" display goes too.
@@ -2410,6 +2503,230 @@ fn end_fit(session: u64, shared: Arc<Shared>) {
                 drop(old);
                 let _ = apply_layout(&shared, Layout::Single(None), None);
                 info!("displays restored (the viewer who fitted them left)");
+            });
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (session, shared);
+}
+
+/// An app link's session (macOS): the app on a display of its own, streamed to one viewer.
+/// One at a time (the computer has one pointer and one keyboard focus); a new one takes over.
+#[cfg(target_os = "macos")]
+struct AppRun {
+    owner: u64,
+    session: crate::app_session::Session,
+    /// Tells `app_watch` it's still this one.
+    generation: u64,
+    ctl: mpsc::UnboundedSender<ServerMsg>,
+    gate: Arc<AppGate>,
+    /// What was streamed before, put back when it ends (for anyone else watching).
+    before: Layout,
+}
+
+/// What's streamed now, as a layout to go back to.
+#[cfg(target_os = "macos")]
+fn current_layout(shared: &Shared) -> Layout {
+    let streams = shared.video.streams();
+    let displays = shared.video.displays().unwrap_or_default();
+    match streams.as_slice() {
+        [] => Layout::Single(None),
+        [one] if displays.iter().any(|d| d.id == one.id) => Layout::Single(Some(one.id)),
+        [one] => Layout::Window(one.id),
+        _ => Layout::All,
+    }
+}
+
+/// Back to `layout` when an app session ends, or the main display if that's gone.
+#[cfg(target_os = "macos")]
+fn restore_layout(shared: &Shared, layout: Layout) {
+    if apply_layout(shared, layout, None).is_err() {
+        let _ = apply_layout(shared, Layout::Single(None), None);
+    }
+}
+
+#[cfg(target_os = "macos")]
+static APP: Mutex<Option<AppRun>> = Mutex::new(None);
+#[cfg(target_os = "macos")]
+static APP_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// An app link's viewer asks for its app, at its size (Retina pixels): the app opens on a
+/// display of that shape and is all this viewer sees. Asked again when it turns.
+async fn app_start(ctx: &SessionCtx, session: u64, bundle: &str, size: [u32; 2]) -> Result<()> {
+    let say = |on: bool, msg: Option<String>| {
+        let _ = ctx.ctl_tx.send(ServerMsg::AppState { on, msg });
+    };
+    if crate::testmode::enabled() {
+        crate::testmode::record("app", serde_json::json!({ "bundle": bundle, "size": size }));
+        say(false, Some("App links aren't simulated in test mode.".into()));
+        return Ok(());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (session, bundle, size);
+        say(false, Some("App links work on a Mac for now.".into()));
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use crate::app_session::Session;
+        let peer = ctx.conn.remote_address();
+        let [w, h] = size;
+        if !(640..=7680).contains(&w) || !(480..=4320).contains(&h) {
+            say(false, Some(format!("This screen's size ({w}×{h}) is more than a display can be.")));
+            return Ok(());
+        }
+        let _one = DISPLAY_CHANGE.lock().await;
+        let name = crate::app_session::display_name(bundle);
+        // The same viewer turned: the display takes the new shape, the app stays on it.
+        let mine = {
+            let mut app = APP.lock().unwrap();
+            if app.as_ref().is_some_and(|r| r.owner == session) { app.take() } else { None }
+        };
+        if let Some(mut run) = mine {
+            let (run, resized) = tokio::task::spawn_blocking(move || {
+                let r = run.session.resize(w, h);
+                (run, r)
+            })
+            .await?;
+            match resized {
+                Ok(()) => {
+                    let layout = Layout::App { display: run.session.display.id, pid: run.session.pid, top: run.session.top };
+                    info!("{peer}: {name} resized to {w}×{h}");
+                    *APP.lock().unwrap() = Some(run);
+                    try_layout(ctx, layout).await?;
+                    return Ok(());
+                }
+                Err(e) => {
+                    info!("{peer}: can't resize {name}'s display in place ({e:#}); making a new one");
+                    tokio::task::spawn_blocking(move || drop(run)).await?;
+                }
+            }
+        }
+        // Someone else's app session ends: one pointer, one keyboard.
+        let theirs = APP.lock().unwrap().take();
+        let mut before = None;
+        if let Some(run) = theirs {
+            run.gate.showing.store(false, Ordering::Relaxed);
+            let _ = run.ctl.send(ServerMsg::AppState { on: false, msg: Some("Another device opened an app here, so this one stopped.".into()) });
+            before = Some(run.before);
+            tokio::task::spawn_blocking(move || drop(run)).await?;
+        }
+        let before = match before {
+            Some(b) => b,
+            None => {
+                let shared = ctx.shared.clone();
+                tokio::task::spawn_blocking(move || current_layout(&shared)).await?
+            }
+        };
+        ctx.app.showing.store(false, Ordering::Relaxed);
+        let b = bundle.to_string();
+        let started = tokio::task::spawn_blocking(move || Session::start(&b, w, h)).await?;
+        let s = match started {
+            Ok(s) => s,
+            Err(e) => {
+                warn!("{peer}: app {bundle}: {e:#}");
+                say(false, Some(format!("Couldn't open {name}: {e:#}")));
+                return Ok(());
+            }
+        };
+        let (id, pid, top) = (s.display.id, s.pid, s.top);
+        info!("{peer}: {name} (pid {pid}) on its own display {id}, {w}×{h} (menu bar {top} pt)");
+        let generation = APP_GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+        ctx.app.pid.store(pid, Ordering::Relaxed);
+        *APP.lock().unwrap() = Some(AppRun { owner: session, session: s, generation, ctl: ctx.ctl_tx.clone(), gate: ctx.app.clone(), before });
+        // Screen capture sees a new display a moment after it appears.
+        for _ in 0..30 {
+            let shared = ctx.shared.clone();
+            let listed = tokio::task::spawn_blocking(move || shared.video.displays())
+                .await?
+                .is_ok_and(|ds| ds.iter().any(|d| d.id == id));
+            if listed {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        if try_layout(ctx, Layout::App { display: id, pid, top }).await? {
+            app_showing(ctx, true);
+            say(true, None);
+            tokio::spawn(app_watch(ctx.shared.clone(), generation, id));
+        } else {
+            say(false, Some(format!("Couldn't show {name}.")));
+        }
+        Ok(())
+    }
+}
+
+/// The app is (or isn't) what this viewer is sent.
+fn app_showing(ctx: &SessionCtx, on: bool) {
+    ctx.app.showing.store(on, Ordering::Relaxed);
+    if let Some(r) = &ctx.relayed {
+        crate::remote::bridge_watching(r.bridge, on && ctx.video_on.load(Ordering::Relaxed));
+    }
+    if on {
+        ctx.shared.video.request_keyframe(None);
+    }
+}
+
+/// While an app session lasts: its new windows go onto its display and fill it; when the
+/// app quits, the session's display goes and the viewer is told. Its picture stops while
+/// the owner shows something else.
+#[cfg(target_os = "macos")]
+async fn app_watch(shared: Arc<Shared>, generation: u64, display: u32) {
+    loop {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let video = shared.clone();
+        let streaming = tokio::task::spawn_blocking(move || video.video.streams().first().is_some_and(|d| d.id == display))
+            .await
+            .unwrap_or(false);
+        let quit = tokio::task::spawn_blocking(move || {
+            let mut app = APP.lock().unwrap();
+            let Some(run) = app.as_mut().filter(|r| r.generation == generation) else { return Err(()) };
+            run.gate.showing.store(streaming, Ordering::Relaxed);
+            if crate::app_session::is_running(run.session.pid) {
+                let moved = run.session.fill();
+                if moved > 0 {
+                    tracing::debug!("app: {moved} windows onto its display");
+                }
+                return Ok(None);
+            }
+            Ok(app.take())
+        })
+        .await
+        .unwrap_or(Err(()));
+        match quit {
+            Err(()) => return,
+            Ok(None) => {}
+            Ok(Some(run)) => {
+                let name = crate::app_session::display_name(&run.session.bundle);
+                info!("app: {name} quit; its display goes");
+                run.gate.showing.store(false, Ordering::Relaxed);
+                let _ = run.ctl.send(ServerMsg::AppState { on: false, msg: Some(format!("{name} quit.")) });
+                let video = shared.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    let before = run.before;
+                    drop(run);
+                    restore_layout(&video, before);
+                })
+                .await;
+                return;
+            }
+        }
+    }
+}
+
+/// When a session ends, its app's display goes too (the app's windows go back to the
+/// main display).
+fn end_app(session: u64, shared: Arc<Shared>) {
+    #[cfg(target_os = "macos")]
+    {
+        let mut app = APP.lock().unwrap();
+        if let Some(run) = app.take_if(|r| r.owner == session) {
+            tokio::task::spawn_blocking(move || {
+                let before = run.before;
+                drop(run);
+                restore_layout(&shared, before);
+                info!("app display removed (its viewer left)");
             });
         }
     }
@@ -2440,7 +2757,7 @@ fn apply_layout(shared: &Shared, layout: Layout, only_at: Option<u64>) -> Result
         injector.set_displays(&ids);
         // A window: absolute coordinates on stream 0 land inside it.
         let rect = match (layout, streams.first()) {
-            (Layout::Window(_), Some(d)) => Some([d.x, d.y, d.points_width, d.points_height]),
+            (Layout::Window(_) | Layout::App { .. }, Some(d)) => Some([d.x, d.y, d.points_width, d.points_height]),
             _ => None,
         };
         injector.set_window_rect(rect);
@@ -2618,6 +2935,53 @@ async fn type_viewer_text(ctx: &SessionCtx, text: String) {
     .await;
 }
 
+/// Whether an app link's input goes to the app: nothing until it's showing, and no keys
+/// that would take the keyboard elsewhere. Brings the app to the front for a click or a key.
+fn app_input(ctx: &SessionCtx, ev: &InputEvent, held: &std::collections::HashSet<u16>, withheld: &mut std::collections::HashSet<u16>) -> bool {
+    // macOS virtual keycodes.
+    const CMD: [u16; 2] = [0x37, 0x36];
+    const CTRL: [u16; 2] = [0x3B, 0x3E];
+    const OPTION: [u16; 2] = [0x3A, 0x3D];
+    const TAB: u16 = 0x30;
+    const SPACE: u16 = 0x31;
+    const ESC: u16 = 0x35;
+    const ARROWS: [u16; 4] = [0x7B, 0x7C, 0x7D, 0x7E];
+    // Mission Control, Launchpad, Show Desktop and the like.
+    const SYSTEM_FN: [u16; 4] = [0xA0, 0x83, 0x67, 0x6F];
+    if let InputEvent::KeyUp { keycode } = ev
+        && withheld.remove(keycode)
+    {
+        return false;
+    }
+    if !ctx.app.showing.load(Ordering::Relaxed) {
+        // Releases still go, so nothing stays held down.
+        return matches!(ev, InputEvent::KeyUp { .. } | InputEvent::MouseUp { .. });
+    }
+    if let InputEvent::KeyDown { keycode } = *ev {
+        let down = |set: &[u16]| set.iter().any(|k| held.contains(k));
+        let leaves = (down(&CMD) && (keycode == TAB || keycode == SPACE || (down(&OPTION) && keycode == ESC)))
+            || (down(&CTRL) && (keycode == SPACE || ARROWS.contains(&keycode)))
+            || SYSTEM_FN.contains(&keycode);
+        if leaves {
+            withheld.insert(keycode);
+            return false;
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if matches!(ev, InputEvent::MouseDown { .. } | InputEvent::KeyDown { .. }) {
+        let now = ctx.app.raised.load(Ordering::Relaxed);
+        let ms = crate::access::now() * 1000;
+        if ms.saturating_sub(now) > 500 {
+            ctx.app.raised.store(ms, Ordering::Relaxed);
+            let pid = ctx.app.pid.load(Ordering::Relaxed);
+            if pid > 0 {
+                crate::app_session::activate(pid);
+            }
+        }
+    }
+    true
+}
+
 /// Input streams open right now, across viewers.
 static INPUT_STREAMS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -2659,6 +3023,9 @@ async fn uni_stream(ctx: SessionCtx, mut stream: RecvStream) -> Result<()> {
             let mut events = 0u64;
             // What this viewer is holding down, to let go of when it leaves.
             let mut keys = std::collections::HashSet::new();
+            // An app link's keys that would leave the app (Cmd-Tab, Spotlight…), dropped
+            // with their releases.
+            let mut withheld = std::collections::HashSet::new();
             let mut buttons = std::collections::HashSet::new();
             // Text from an IME or a phone keyboard, put back together from its chunks.
             let mut text = glass_proto::TextReader::default();
@@ -2671,6 +3038,7 @@ async fn uni_stream(ctx: SessionCtx, mut stream: RecvStream) -> Result<()> {
                     Some(ev @ InputEvent::Gamepad { .. }) if !crate::testmode::enabled() => {
                         crate::gamepad::handle(ctx.driver, ev)
                     }
+                    Some(ev) if ctx.app.only.load(Ordering::Relaxed) && !app_input(&ctx, &ev, &keys, &mut withheld) => continue,
                     Some(ev @ InputEvent::Text { .. }) => {
                         if let Some(text) = text.push(&ev) {
                             crate::computer::human_input();

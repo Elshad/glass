@@ -4,6 +4,7 @@ mod actions;
 mod fleet;
 #[cfg(any(target_os = "macos", windows))]
 mod app;
+mod app_session;
 mod computer;
 mod admin;
 mod acl;
@@ -285,6 +286,10 @@ enum Command {
         /// use it every time.
         #[arg(long)]
         passkey: bool,
+        /// Only this app (its name or bundle id, e.g. Figma): the device sees and uses it
+        /// alone, filling its screen like an app made for it (macOS).
+        #[arg(long, value_name = "APP")]
+        app: Option<String>,
         /// Print JSON ({url, link_expires, grant_secs, summary}) for scripts and agents.
         #[arg(long)]
         json: bool,
@@ -489,13 +494,18 @@ pub(crate) fn make_link(
     scope: access::Scope,
 ) -> Result<(String, access::NewLink)> {
     let link = access::create_link(&access::file_for(&default_token_file()), grant, scope)?;
-    let url = if anywhere {
+    let mut url = if anywhere {
         remote::set_enabled(true)?;
         support::owner_chose_remote();
         remote::link_url(&remote::HostKey::load_or_create()?, &link.code)
     } else {
         format!("{}/#l={}", base.trim_end_matches('/'), link.code)
     };
+    // An app link's page keeps the app in its address: its own Home Screen app, with its
+    // own pass, apart from this computer's.
+    if let Some(app) = &link.scope.app {
+        url.push_str(&format!("&a={app}"));
+    }
     Ok((url, link))
 }
 
@@ -624,6 +634,7 @@ fn acl_cli(action: Option<&AclCommand>, json: bool) -> Result<()> {
                     ask: *ask,
                     passkey: false,
                     support: false,
+                    app: None,
                 },
                 duration_secs: grant.map(|d| d.as_secs()),
             };
@@ -1110,6 +1121,7 @@ async fn async_main(args: Args) -> Result<()> {
             no_clipboard,
             ask,
             passkey,
+            app,
             ..
         }) => print_link(
             *grant,
@@ -1122,6 +1134,13 @@ async fn async_main(args: Args) -> Result<()> {
                 ask: *ask,
                 passkey: *passkey,
                 support: false,
+                app: match app {
+                    None => None,
+                    Some(q) if cfg!(target_os = "macos") => Some(app_session::resolve(q).ok_or_else(|| {
+                        anyhow::anyhow!("No app called {q:?} here. Use its name as in /Applications, or its bundle id.")
+                    })?),
+                    Some(_) => anyhow::bail!("App links work on a Mac for now."),
+                },
             },
         ),
         Some(Command::Config { key, value }) => config_cli(key.as_deref(), value.as_deref()),

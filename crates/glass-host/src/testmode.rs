@@ -307,6 +307,7 @@ impl VideoSource for TestVideo {
                 vec![i as u32]
             }
             Layout::All => (0..DISPLAYS.min(MAX_STREAMS) as u32).collect(),
+            Layout::App { .. } => anyhow::bail!("app sessions aren't simulated in test mode"),
         };
         for slot in &self.slots {
             slot.store(-1, Ordering::Relaxed);
@@ -337,6 +338,7 @@ impl VideoSource for TestVideo {
             .map(|(&(id, app, title), d)| crate::media::WindowInfo {
                 id,
                 app: app.into(),
+                bundle: None,
                 title: title.into(),
                 width: d.width,
                 height: d.height,
