@@ -2,6 +2,14 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## 0.22.0
+
+December 9, 2026
+
+### Agents
+
+- **Agent links: an AI agent can use any computer, from any network.** Run `glass link --agent` on the computer and give the link to an agent running `glass mcp`: its new `connect` tool reaches the computer over WebRTC, no Tailscale or token needed. A link works once and expires in 15 minutes; `glass agents revoke all` cuts the agent off.
+
 ## 0.21.3
 
 December 9, 2026
