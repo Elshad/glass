@@ -14,6 +14,11 @@
 //! - a channel per stream: "bi" ⇄ bidirectional stream, "uni" ⇄ unidirectional stream
 //!   (the host opens "uni" channels for streams it starts). A text message "end" finishes
 //!   the stream.
+//!
+//! An agent (`glass mcp` given a link) opens "mcp" channels instead, and nothing else: each
+//! is a byte stream to the agents-only HTTP server (crate::oauth, the routes Funnel
+//! publishes), where it signs in with a grant like any agent from anywhere. It gets no
+//! WebTransport session, so it's never a viewer.
 
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -37,6 +42,8 @@ use webrtc::peer_connection::{
 
 /// Largest data channel message we send (browsers accept far more; this keeps latency even).
 const CHUNK: usize = 16 * 1024;
+/// The data channel an agent opens: a byte stream to the agents-only HTTP server.
+pub const AGENT_CHANNEL: &str = "mcp";
 /// Datagrams are dropped rather than queued past this, so video never lags behind.
 const DATAGRAM_BACKLOG: usize = 256 * 1024;
 /// Video waiting in the WebRTC send buffer is held to about this much time at the current
@@ -926,6 +933,16 @@ async fn bridge(
     let peer = remote_ip
         .map(|ip| ip.to_string())
         .unwrap_or_else(|| "0.0.0.0".into());
+    // The first data channel says who this is: an agent opens "mcp", a viewer the rest.
+    let first = tokio::time::timeout(Duration::from_secs(30), channels.recv())
+        .await
+        .context("the peer opened no data channel")?;
+    let Some(first) = first else { return Ok(()) };
+    if first.label().await.unwrap_or_default() == AGENT_CHANNEL {
+        info!("remote agent connected ({peer})");
+        return agent_bridge(first, channels, state).await;
+    }
+    let mut pending = Some(first);
     info!("remote peer connected ({peer})");
 
     let config = wtransport::ClientConfig::builder()
@@ -986,7 +1003,12 @@ async fn bridge(
     flow_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
-            channel = channels.recv() => {
+            channel = async {
+                match pending.take() {
+                    Some(c) => Some(c),
+                    None => channels.recv().await,
+                }
+            } => {
                 let Some(channel) = channel else { return Ok(()) };
                 let label = channel.label().await.unwrap_or_default();
                 match label.as_str() {
@@ -1230,6 +1252,96 @@ impl FrameGate {
         }
         if send { Admit::Send } else { Admit::Drop }
     }
+}
+
+/// An agent's peer: each "mcp" channel it opens is piped to the agents-only server, until
+/// it goes away.
+async fn agent_bridge(
+    first: Arc<dyn DataChannel>,
+    mut channels: tokio::sync::mpsc::UnboundedReceiver<Arc<dyn DataChannel>>,
+    mut state: tokio::sync::watch::Receiver<RTCPeerConnectionState>,
+) -> Result<()> {
+    tokio::spawn(pipe_channel_to_agents(first));
+    loop {
+        tokio::select! {
+            channel = channels.recv() => {
+                let Some(channel) = channel else { return Ok(()) };
+                match channel.label().await.unwrap_or_default().as_str() {
+                    AGENT_CHANNEL => { tokio::spawn(pipe_channel_to_agents(channel)); }
+                    other => {
+                        debug!("agent: ignoring data channel {other:?}");
+                        let _ = channel.close().await;
+                    }
+                }
+            }
+            changed = state.changed() => {
+                if changed.is_err() || peer_gone(*state.borrow()) {
+                    info!("remote agent left");
+                    return Ok(());
+                }
+            }
+        }
+    }
+}
+
+/// One "mcp" channel ⇄ one connection to the agents-only server. A text "end" finishes
+/// the sending side, as on the other channels.
+async fn pipe_channel_to_agents(channel: Arc<dyn DataChannel>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let Some(addr) = crate::oauth::agents_addr() else {
+        warn!("agent: the agents server isn't listening");
+        let _ = channel.close().await;
+        return;
+    };
+    let tcp = match tokio::net::TcpStream::connect(addr).await {
+        Ok(t) => t,
+        Err(e) => {
+            warn!("agent: can't reach the agents server: {e}");
+            let _ = channel.close().await;
+            return;
+        }
+    };
+    let _ = tcp.set_nodelay(true);
+    let (mut rd, mut wr) = tcp.into_split();
+    let out = channel.clone();
+    let reading = tokio::spawn(async move {
+        let mut buf = vec![0u8; CHUNK];
+        loop {
+            match rd.read(&mut buf).await {
+                Ok(0) => {
+                    let _ = out.send_text("end").await;
+                    return;
+                }
+                Ok(n) => {
+                    let _ = out.writable().await;
+                    if out.send(BytesMut::from(&buf[..n])).await.is_err() {
+                        return;
+                    }
+                }
+                Err(_) => {
+                    let _ = out.close().await;
+                    return;
+                }
+            }
+        }
+    });
+    while let Some(event) = channel.poll().await {
+        match event {
+            DataChannelEvent::OnMessage(m) if m.is_string => {
+                if &m.data[..] == b"end" {
+                    let _ = wr.shutdown().await;
+                }
+            }
+            DataChannelEvent::OnMessage(m) => {
+                if wr.write_all(&m.data).await.is_err() {
+                    break;
+                }
+            }
+            DataChannelEvent::OnClose => break,
+            _ => {}
+        }
+    }
+    reading.abort();
 }
 
 async fn pipe_channel_to_stream(channel: Arc<dyn DataChannel>, mut send: wtransport::SendStream) {

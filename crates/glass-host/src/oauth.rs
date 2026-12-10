@@ -108,6 +108,18 @@ pub const PUBLIC_PORT: u16 = 18443;
 /// The port Funnel publishes on (443 is Glass's own on a Mac).
 pub const FUNNEL_PORT: u16 = 8443;
 
+/// The port the agents-only server got (0 until it's listening): agents reaching this
+/// computer over WebRTC (crate::remote) are piped to it, like Funnel's callers.
+static LISTENING: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+
+/// Where the agents-only server listens, once it does.
+pub fn agents_addr() -> Option<SocketAddr> {
+    match LISTENING.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => None,
+        port => Some(SocketAddr::from(([127, 0, 0, 1], port))),
+    }
+}
+
 /// Serves just the agent routes on 127.0.0.1, so publishing them to the internet with
 /// Funnel exposes nothing else of Glass (not the viewer, the console or the files).
 pub fn serve_public() {
@@ -139,6 +151,7 @@ pub fn serve_public() {
                 return;
             }
         };
+        LISTENING.store(port, std::sync::atomic::Ordering::Relaxed);
         let app = routes()
             .layer(axum::middleware::from_fn(crate::origin::check))
             .into_make_service_with_connect_info::<SocketAddr>();
