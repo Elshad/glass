@@ -108,6 +108,8 @@ fn save(m: &Saved) -> Result<()> {
 pub fn runtime() -> &'static tokio::runtime::Runtime {
     static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     RT.get_or_init(|| {
+        // wss:// to the introducer needs a TLS backend chosen (`glass mcp` sets none up).
+        let _ = rustls::crypto::ring::default_provider().install_default();
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -730,8 +732,16 @@ pub fn names() -> Vec<String> {
 
 /// `connect`: trades an agent link for a grant and remembers the computer. Returns its name.
 pub fn connect(link: &str) -> Result<String> {
-    runtime().block_on(connect_async(link))
+    // Never hangs the agent: whatever goes wrong on the way, it hears about it.
+    runtime().block_on(async {
+        tokio::time::timeout(CONNECT_WAIT, connect_async(link))
+            .await
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("couldn't reach that computer in {}s; is Glass running there?", CONNECT_WAIT.as_secs())))
+    })
 }
+
+/// How long connecting may take, all steps together.
+const CONNECT_WAIT: Duration = Duration::from_secs(90);
 
 async fn connect_async(link: &str) -> Result<String> {
     let p = parse(link)?;
