@@ -351,6 +351,7 @@
       color: var(--text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
     }
     #zoom-pill button:hover { background: var(--surface-active); }
+    #zoom-pill.faded { opacity: 0; pointer-events: none; transition: opacity 400ms var(--ease-out); }
     /* Phones: the toolbar fills the top, so the pill sits just below it. */
     @media (max-width: 640px), (max-height: 500px) and (hover: none) {
       #zoom-pill { top: calc(var(--top) + 54px); transition: top 420ms var(--ease-out); }
