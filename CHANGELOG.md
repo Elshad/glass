@@ -2,6 +2,15 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## 0.22.2
+
+December 10, 2026
+
+### Agents
+
+- **Connect to a computer on your account.** `connect` in `glass mcp` takes a computer's name from your glassdesk.dev account (`list_machines` shows them) instead of a link: your browser opens, you confirm with your passkey, and the agent is in. The Mac running the agent must be signed in to your account, and the computer must have been added to it.
+- **Agents you let in can run commands.** With Terminal commands on (Settings › AI agents, or `glass config agent-shell on`), an agent connected through an agent link or your account's passkey gets `run_command` too. Other agents from another device still never do.
+
 ## 0.22.1
 
 December 9, 2026
