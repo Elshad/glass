@@ -225,7 +225,7 @@ export function onPress(button, fn) {
 }
 
 
-export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () => {}, onSelectDisplay, onSharp, onListWindows, onSelectWindow, onShortcut, shortcuts, swapCmdOption, onSwapCmdOption, ctrlAsCmd, onCtrlAsCmd, pcKeyboard, onPcKeyboard, onKeyboard, onUploadFiles, onRequestFiles, onAudio, onMic, onFullscreen, onToggleStats, onPrivacy, onRestart, onSas, onToken, onTerminal = () => {}, onOpenDevice = () => {}, onOpenMore = () => {}, onTrackpad = () => {}, onPad = () => {}, autoKeyboard = null, viewerKeys = null, onExtend = () => {}, resolution = 'auto', onResolution, fitSizes = () => [], deviceName = () => 'device' }) {
+export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () => {}, onSelectDisplay, onSharp, onListWindows, onSelectWindow, onShortcut, shortcuts, swapCmdOption, onSwapCmdOption, ctrlAsCmd, onCtrlAsCmd, pcKeyboard, onPcKeyboard, onKeyboard, onUploadFiles, onRequestFiles, onAudio, onMic, onFullscreen, onToggleStats, onPrivacy, onRestart, onSas, onToken, onTerminal = () => {}, onOpenDevice = () => {}, onOpenMore = () => {}, onTrackpad = () => {}, onPad = () => {}, autoKeyboard = null, viewerKeys = null, onExtend = () => {}, resolution = 'auto', onResolution, lowData = false, onLowData, fitSizes = () => [], deviceName = () => 'device' }) {
   const toolbar = $('toolbar');
   const keys = $('keys');
   const menus = Object.fromEntries(['machines', 'displays', 'shortcuts', 'more', 'ports', 'device'].map((name) => [
@@ -610,6 +610,7 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
         { value: 'auto', label: 'Auto', meta: 'sized to this screen' },
         { value: 'native', label: hostOs === 'macos' ? 'This Mac' : 'Full size', meta: native ? `${native.width}×${native.height}` : 'full resolution' },
       ], pickResolution),
+      checkItem('Low data', 'smaller picture, for slow networks', lowDataOn, (on) => onLowData?.(on), { close: true }),
     );
     // Sharp text: full size, fewer but finer frames (and 4:2:2 colour where it can).
     if (sharpAvailable) {
@@ -794,6 +795,7 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
   let extendAvailable = false; // owner, and the host can add a display
   let extended = false; // this device is a second display now
   let canFit = true;
+  let lowDataOn = lowData;
   let sharpAvailable = false;
   let sharpOn = false;
   let sharpMode = 'off';
@@ -912,6 +914,11 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
     /** Only the owner can reshape the host's display (guests get an error). */
     setCanFit(on) {
       canFit = on;
+      if (lastDisplays) renderDisplays(...lastDisplays);
+    },
+    /** Low data: a smaller picture than this screen's pixels. */
+    setLowData(on) {
+      lowDataOn = on;
       if (lastDisplays) renderDisplays(...lastDisplays);
     },
     /** Sharp text: `available` (may this viewer turn it on), `on` (its choice), `mode` (the host's). */
