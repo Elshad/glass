@@ -7,6 +7,7 @@ mod app;
 mod app_session;
 mod computer;
 mod admin;
+mod agent_link;
 mod acl;
 mod approval;
 mod chats;

@@ -3,6 +3,7 @@
 // from the site's /app/ like it would from glassdesk.dev.
 
 import { spawn, execFileSync } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -431,6 +432,59 @@ test('/computers: a policy flags the computers that break it, and says how many 
     await expect(count).toHaveText('· 1 of 1 meet it');
     await expect(mine.locator('.meta')).not.toContainText('Not compliant');
   } finally {
+    await host.stop();
+  }
+});
+
+test('an agent link: glass mcp connects from anywhere, uses the computer, once per link', async () => {
+  const host = await new Host({ env: { GLASS_BASE: base, GLASS_FLEET_FAKE: '1', GLASS_TEST_PUBLIC_PORT: String(await freePort('tcp')) } }).start();
+  await expect.poll(() => { try { return host.cli('status', '--json').includes('"running":true'); } catch { return false; } }).toBe(true);
+  // The agent's own computer has no Glass running: links work without it.
+  const child = spawn(BINARY, ['mcp'], {
+    env: { ...process.env, GLASS_CONFIG_DIR: mkdtempSync(join(tmpdir(), 'glass-agent-')) },
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  const waiting = new Map();
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    const msg = JSON.parse(line);
+    waiting.get(msg.id)?.(msg);
+    waiting.delete(msg.id);
+  });
+  let next = 0;
+  const rpc = (method, params = {}) => new Promise((done) => {
+    const id = ++next;
+    waiting.set(id, done);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+  });
+  const tool = async (name, args = {}) => (await rpc('tools/call', { name, arguments: args })).result;
+  try {
+    const { url } = JSON.parse(host.cli('link', '--agent', '--json'));
+    expect(url).toMatch(new RegExp(`^${base}/app/#r=[A-Za-z0-9_-]+&a=gak_[A-Za-z0-9_-]+$`));
+    expect((await rpc('tools/list')).result.tools.map((t) => t.name)).toContain('connect');
+
+    const connected = await tool('connect', { link: url });
+    expect(connected.isError, connected.content[0].text).toBeFalsy();
+    const name = connected.content[0].text.match(/^Connected to (.+?)\. /)[1];
+    const machines = JSON.parse((await tool('list_machines')).content[0].text);
+    expect(machines).toContainEqual(expect.objectContaining({ name, linked: true }));
+
+    const shot = await tool('screenshot', { machine: name });
+    expect(shot.content[0]).toMatchObject({ type: 'image', mimeType: 'image/png' });
+    await host.clearInput();
+    expect((await tool('click', { machine: name, x: 320, y: 180 })).isError).toBeFalsy();
+    const { events } = await host.input();
+    expect(events[0]).toMatchObject({ t: 'move', x: 0.5, y: 0.5 });
+
+    // A link works once.
+    const again = await tool('connect', { link: url });
+    expect(again.isError).toBe(true);
+    expect(again.content[0].text).toContain('used already');
+    // Revoked, the agent is out.
+    host.cli('agents', 'revoke', 'all');
+    const after = await tool('screenshot', { machine: name });
+    expect(after.isError).toBe(true);
+  } finally {
+    child.kill();
     await host.stop();
   }
 });

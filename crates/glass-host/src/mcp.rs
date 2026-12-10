@@ -16,6 +16,8 @@ pub(crate) const INSTRUCTIONS: &str = "Glass gives you a real computer: its scre
 The person who owns it can watch you live and pause or stop you at any time.\n\
 - You're on this computer unless you pass `machine`: `list_machines` shows the user's other \
 computers running Glass, and every tool takes `machine` to work on one of them.\n\
+- Given a Glass agent link (glassdesk.dev/app/#r=…&a=…), call `connect` with it: that computer \
+is then yours to use from any network, by its name as `machine`.\n\
 - Start with `screenshot`. Coordinates for click, move, drag and scroll are in the pixels of the \
 latest screenshot of that display.\n\
 - On a Mac or a Windows PC, `snapshot` reads an app's window as text, with a ref on each element you can act on; \
@@ -275,17 +277,23 @@ pub(crate) fn tools() -> Value {
           "inputSchema": schema(json!({ "action": { "type": "string", "description": "Exactly what you're about to do." }, "wait_seconds": wait }), &["action"]) },
         { "name": "check_answer", "description": "The person's answer to a question confirm or request_help left pending, waiting up to wait_seconds for it.",
           "inputSchema": schema(json!({ "id": { "type": "integer", "description": "The question's id, from the pending reply." }, "wait_seconds": wait }), &["id"]) },
+        { "name": "connect", "description": "Connects to a computer from an agent link its owner made (glass link --agent; it looks like https://glassdesk.dev/app/#r=…&a=…), from any network, no Tailscale needed. Returns the computer's name: pass it as `machine` to the other tools. It stays connected (listed by list_machines) until its owner revokes it.",
+          "inputSchema": schema(json!({ "link": { "type": "string", "description": "The agent link, as given." } }), &["link"]) },
     ]);
     // Hints for clients that ask before each call: looking is read-only, nothing is destructive
     // by itself (the agent confirms what is), and it's this computer, not the open world.
     for tool in list.as_array_mut().unwrap().iter_mut() {
         let name = tool["name"].as_str().unwrap_or("").to_string();
         let read_only = looks_only(&name) || matches!(name.as_str(), "list_machines" | "check_answer");
+        if name == "connect" {
+            tool["annotations"] = json!({ "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true });
+            continue;
+        }
         let shell = name == "run_command";
         tool["annotations"] = json!({ "readOnlyHint": read_only, "destructiveHint": shell, "openWorldHint": shell });
     }
-    // Every tool but list_machines can work on another computer.
-    for tool in list.as_array_mut().unwrap().iter_mut().skip(1) {
+    // Every tool but list_machines and connect can work on another computer.
+    for tool in list.as_array_mut().unwrap().iter_mut().filter(|t| !matches!(t["name"].as_str(), Some("list_machines" | "connect"))) {
         tool["inputSchema"]["properties"]["machine"] = json!({ "type": "string",
             "description": "Another computer on the tailnet, by name (from list_machines); this one if left out." });
     }
@@ -621,14 +629,41 @@ pub(crate) fn displays_content(displays: &Value) -> Vec<Value> {
 
 /// Runs one tool: the MCP `content` list, or an error message.
 fn call_tool(targets: &Targets, name: &str, args: &Value) -> Result<Vec<Value>, String> {
+    if name == "connect" {
+        let link = args["link"].as_str().ok_or("connect needs the link")?;
+        let name = crate::agent_link::connect(link).map_err(|e| format!("{e:#}"))?;
+        return Ok(vec![text(format!(
+            "Connected to {name}. Pass machine: \"{name}\" to the other tools to use it; start with a screenshot. \
+             Its owner sees what you do and can pause or stop you."
+        ))]);
+    }
     if name == "list_machines" {
-        let list: Vec<Value> = targets
-            .machines()?
-            .iter()
-            .map(|m| json!({ "name": m["name"], "os": m["os"], "glass": m["glass"], "online": m["online"],
-                "this_computer": m["self"] }))
-            .collect();
+        // The tailnet's, when this computer's Glass is there to ask; then the linked ones.
+        let tailnet = targets.machines();
+        let mut list: Vec<Value> = tailnet
+            .as_ref()
+            .map(|all| {
+                all.iter()
+                    .map(|m| json!({ "name": m["name"], "os": m["os"], "glass": m["glass"], "online": m["online"],
+                        "this_computer": m["self"] }))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let linked = crate::agent_link::names();
+        list.extend(linked.iter().map(|n| json!({ "name": n, "glass": true, "linked": true })));
+        if let (Err(e), true) = (&tailnet, linked.is_empty()) {
+            return Err(e.clone());
+        }
         return Ok(vec![text(serde_json::to_string_pretty(&list).unwrap_or_default())]);
+    }
+    // A computer reached through an agent link: its own tools, over WebRTC.
+    if let Some(machine) = args["machine"].as_str()
+        && let Some(linked) = crate::agent_link::find(machine)
+    {
+        if name == "run_command" {
+            return Err(format!("run_command isn't available on {machine} (a linked computer): use the screen"));
+        }
+        return linked.call_tool(name, args);
     }
     let host = &targets.pick(args["machine"].as_str())?;
     match plan(name, args)? {
@@ -709,7 +744,15 @@ fn handle(targets: &Targets, req: &Value) -> Option<Value> {
 }
 
 pub fn run(url: Option<String>, machine: Option<String>, token_file: Option<PathBuf>) -> Result<()> {
-    let (base, token) = resolve(url, machine, token_file)?;
+    // Without Glass running here, computers reached through agent links still work.
+    let (base, token) = match resolve(url.clone(), machine.clone(), token_file) {
+        Ok(found) => found,
+        Err(e) if url.is_none() && machine.is_none() => {
+            eprintln!("glass mcp: {e:#}; only computers from agent links (connect) will work");
+            ("http://127.0.0.1:8080".to_string(), None)
+        }
+        Err(e) => return Err(e),
+    };
     eprintln!("glass mcp: using {base}");
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)

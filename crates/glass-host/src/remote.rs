@@ -269,11 +269,11 @@ pub fn signed_payload(offer_sdp: &str, answer_sdp: &str) -> Vec<u8> {
     format!("glass-rtc-v1\n{offer_sdp}\n--\n{answer_sdp}").into_bytes()
 }
 
-fn dir() -> PathBuf {
+pub(crate) fn dir() -> PathBuf {
     crate::config_dir().join("remote")
 }
 
-fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
     std::fs::create_dir_all(path.parent().unwrap())?;
     let mut opts = std::fs::OpenOptions::new();
