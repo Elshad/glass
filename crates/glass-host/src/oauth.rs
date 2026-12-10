@@ -108,6 +108,18 @@ pub const PUBLIC_PORT: u16 = 18443;
 /// The port Funnel publishes on (443 is Glass's own on a Mac).
 pub const FUNNEL_PORT: u16 = 8443;
 
+/// The port the agents-only server got (0 until it's listening): agents reaching this
+/// computer over WebRTC (crate::remote) are piped to it, like Funnel's callers.
+static LISTENING: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+
+/// Where the agents-only server listens, once it does.
+pub fn agents_addr() -> Option<SocketAddr> {
+    match LISTENING.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => None,
+        port => Some(SocketAddr::from(([127, 0, 0, 1], port))),
+    }
+}
+
 /// Serves just the agent routes on 127.0.0.1, so publishing them to the internet with
 /// Funnel exposes nothing else of Glass (not the viewer, the console or the files).
 pub fn serve_public() {
@@ -139,6 +151,7 @@ pub fn serve_public() {
                 return;
             }
         };
+        LISTENING.store(port, std::sync::atomic::Ordering::Relaxed);
         let app = routes()
             .layer(axum::middleware::from_fn(crate::origin::check))
             .into_make_service_with_connect_info::<SocketAddr>();
@@ -273,6 +286,11 @@ fn issuer(headers: &HeaderMap) -> Option<String> {
     if crate::testmode::enabled() && matches!(name, "localhost" | "127.0.0.1") {
         return Some(format!("http://{host}"));
     }
+    // An agent over WebRTC (crate::remote): this computer by its remote key, with or
+    // without Tailscale.
+    if crate::remote::own_agent_host().is_some_and(|h| h == name) {
+        return Some(format!("https://{name}"));
+    }
     let ours = crate::status::current()
         .and_then(|s| s.url)
         .and_then(|u| split_url(&u).map(|p| p.host))?;
@@ -319,7 +337,7 @@ async fn server_metadata(headers: HeaderMap) -> Response<Body> {
         "registration_endpoint": format!("{iss}/oauth/register"),
         "response_types_supported": ["code"],
         "response_modes_supported": ["query"],
-        "grant_types_supported": ["authorization_code", "refresh_token", "client_credentials"],
+        "grant_types_supported": ["authorization_code", "refresh_token", "client_credentials", grants::LINK_GRANT],
         "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": ["none", "client_secret_basic", "client_secret_post", "private_key_jwt"],
         "token_endpoint_auth_signing_alg_values_supported": ["ES256", "RS256"],
@@ -667,7 +685,7 @@ fn validate_registration(body: &Value) -> Result<(Vec<String>, String, Vec<Strin
         .as_array()
         .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
         .unwrap_or_else(|| vec!["authorization_code".into(), "refresh_token".into()]);
-    if grant_types.iter().any(|g| !matches!(g.as_str(), "authorization_code" | "refresh_token" | "client_credentials")) {
+    if grant_types.iter().any(|g| !matches!(g.as_str(), "authorization_code" | "refresh_token" | "client_credentials" | grants::LINK_GRANT)) {
         return Err(bad("unsupported grant_types"));
     }
     if grant_types.iter().any(|g| g == "authorization_code") && redirect_uris.is_empty() {
@@ -1491,6 +1509,47 @@ async fn token(headers: HeaderMap, axum::Form(f): axum::Form<HashMap<String, Str
                     crate::push::activity(
                         &format!("{} can use this computer", g.client_name),
                         &format!("Approved for {}. Revoke it in Glass or with glass agents revoke.", g.domain),
+                        "agent-granted",
+                    );
+                    token_response(&g, issued)
+                }
+                Err(e) => oauth_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", &e.to_string()),
+            }
+        }
+        // An agent link: the owner made it, so the code is the approval. Once, in time.
+        Some(grants::LINK_GRANT) => {
+            let Some(code) = f.get("code") else {
+                return oauth_error(StatusCode::BAD_REQUEST, "invalid_request", "code is required");
+            };
+            match grants::take_link(code) {
+                Ok(true) => {}
+                Ok(false) => return bad_grant("that link was used already, or has expired; make a new one with glass link --agent"),
+                Err(e) => return oauth_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", &e.to_string()),
+            }
+            let now = grants::now();
+            let made = grants::create(Grant {
+                id: grants::random("grant_")[..20].to_string(),
+                client_id: c.id.clone(),
+                client_name: c.name.clone(),
+                domain: "an agent link".into(),
+                subject: "user".into(),
+                scopes: grants::SCOPES.iter().map(|s| s.to_string()).collect(),
+                apps: None,
+                created: now,
+                last_used: now,
+                approved_by: "an agent link made on this computer".into(),
+                revoked: false,
+                refresh: None,
+                retired: Vec::new(),
+                rotated: 0,
+                access: Vec::new(),
+            });
+            match made {
+                Ok((g, issued)) => {
+                    info!("agents: {} can now {} (from an agent link)", g.client_name, g.summary());
+                    crate::push::activity(
+                        &format!("{} can use this computer", g.client_name),
+                        "It opened an agent link. Revoke it in Glass or with glass agents revoke.",
                         "agent-granted",
                     );
                     token_response(&g, issued)

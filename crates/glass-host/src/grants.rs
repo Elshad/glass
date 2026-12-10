@@ -119,6 +119,44 @@ pub struct Store {
     pub clients: Vec<Client>,
     #[serde(default)]
     pub grants: Vec<Grant>,
+    /// Unused agent links (`glass link --agent`), by their codes' hashes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<AgentLink>,
+}
+
+/// A one-time code an agent trades for a grant: the owner made the link, so having it is
+/// the approval.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentLink {
+    pub hash: String,
+    pub expires: u64,
+}
+
+/// How long an agent link works, unused.
+pub const LINK_SECS: u64 = 15 * 60;
+/// The grant type an agent link is traded with at the token endpoint.
+pub const LINK_GRANT: &str = "urn:glass:params:oauth:grant-type:agent-link";
+
+/// A new agent link's code (`glass link --agent`).
+pub fn new_link() -> Result<String> {
+    let code = random("gak_");
+    let now = now();
+    update(|s| {
+        s.links.retain(|l| l.expires > now);
+        s.links.push(AgentLink { hash: hash(&code), expires: now + LINK_SECS });
+    })?;
+    Ok(code)
+}
+
+/// Spends an agent link's code: true the first time, within its time; never again.
+pub fn take_link(code: &str) -> Result<bool> {
+    let h = hash(code);
+    let now = now();
+    update(|s| {
+        let found = s.links.iter().any(|l| l.hash == h && l.expires > now);
+        s.links.retain(|l| l.hash != h && l.expires > now);
+        found
+    })
 }
 
 fn yes() -> bool {
@@ -1137,7 +1175,7 @@ mod tests {
     }
 
     fn store(clients: Vec<Client>, grants: Vec<Grant>) -> Store {
-        Store { enabled: true, public: false, clients, grants }
+        Store { enabled: true, public: false, clients, grants, links: Vec::new() }
     }
 
     #[test]
