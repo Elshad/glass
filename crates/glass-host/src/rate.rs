@@ -368,8 +368,8 @@ pub fn short_window(bps: u32, fps: u32) -> (f64, f64) {
 /// many re-encodes, and how many bytes they may take in all (each about two frames' worth
 /// on average). On a slow link a burst of 36 full re-encodes queued ahead of the next real
 /// change; a few, small enough, sharpen it without that.
-// Only the Mac's capture refines a still screen.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+// The Mac's and Windows' capture refine a still screen.
+#[cfg_attr(not(any(target_os = "macos", windows, test)), allow(dead_code))]
 pub fn refresh_budget(bps: u32, fps: u32) -> (u32, u64) {
     let count = (bps / 1_000_000).clamp(3, 36);
     let frame = bps as u64 / 8 / fps.max(1) as u64;

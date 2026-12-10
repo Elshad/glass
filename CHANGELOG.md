@@ -2,6 +2,14 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## 0.21.1
+
+December 9, 2026
+
+### Windows
+
+- **A still screen sharpens.** A Windows computer's picture could stay blurry: frames sent while things moved, or when a viewer joined, are rough, and a still screen sent nothing better after them. Now, as on a Mac, a still picture is sent again a few times, each sharper, once the screen stops moving.
+
 ## 0.21.0
 
 December 9, 2026
