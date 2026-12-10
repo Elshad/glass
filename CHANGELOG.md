@@ -2,6 +2,14 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## 0.22.1
+
+December 9, 2026
+
+### Agents
+
+- **Agent links connect.** `connect` in `glass mcp` hung instead of reaching the computer through glassdesk.dev; it now connects in seconds, and gives up with a reason after 90 seconds if it can't.
+
 ## 0.22.0
 
 December 9, 2026
