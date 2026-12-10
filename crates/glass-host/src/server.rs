@@ -1462,7 +1462,7 @@ async fn control(
         nack: true,
         extend: (cfg!(target_os = "macos") || crate::testmode::enabled()) && !app_only,
         extend_ack: true,
-        fit: (cfg!(target_os = "macos") || crate::testmode::enabled()) && !app_only,
+        fit: (cfg!(target_os = "macos") || crate::testmode::enabled() || linux_x11()) && !app_only,
         support: crate::support::is_host()
             || matches!(&auth, Auth::Guest { scope, .. } if scope.support),
         cursor: crate::cursor::active(),
@@ -2310,7 +2310,49 @@ fn fit_windows(id: u32) {
 #[cfg(target_os = "macos")]
 const MENU_BAR: f64 = 25.0;
 
-#[cfg(not(target_os = "macos"))]
+/// Linux on X11: "Fit this device" resizes the screen ([`crate::platform::x11_fit`]).
+fn linux_x11() -> bool {
+    #[cfg(target_os = "linux")]
+    return crate::platform::is_x11();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+#[cfg(target_os = "linux")]
+async fn fit(ctx: &SessionCtx, session: u64, size: Option<[u32; 2]>) -> Result<()> {
+    use crate::platform::x11_fit;
+    if crate::testmode::enabled() {
+        crate::testmode::record_fit(size);
+        return Ok(());
+    }
+    if !crate::platform::is_x11() {
+        if size.is_some() {
+            let msg = "Fitting the desktop to this device works on X11 and on a Mac for now.".into();
+            let _ = ctx.ctl_tx.send(ServerMsg::Error { msg });
+        }
+        return Ok(());
+    }
+    let peer = ctx.conn.remote_address();
+    let done = tokio::task::spawn_blocking(move || match size {
+        Some([w, h]) => x11_fit::fit(session, w, h).map(Some),
+        None => x11_fit::restore(Some(session)),
+    })
+    .await?;
+    match done {
+        Ok(Some((w, h))) => info!("{peer}: screen {}: {w}×{h}", if size.is_some() { "fitted" } else { "put back" }),
+        Ok(None) => return Ok(()),
+        Err(e) => {
+            info!("{peer}: can't fit the screen: {e:#}");
+            let msg = format!("Can't fit this desktop to your screen: {e:#}");
+            let _ = ctx.ctl_tx.send(ServerMsg::Error { msg });
+            return Ok(());
+        }
+    }
+    // Capture and input take the new size together (capture follows RandR by itself too).
+    set_layout(ctx, Layout::Single(None)).await
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 async fn fit(ctx: &SessionCtx, _session: u64, size: Option<[u32; 2]>) -> Result<()> {
     if crate::testmode::enabled() {
         crate::testmode::record_fit(size);
@@ -2514,7 +2556,18 @@ fn end_fit(session: u64, shared: Arc<Shared>) {
             });
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    if crate::platform::is_x11() && !crate::testmode::enabled() {
+        tokio::task::spawn_blocking(move || match crate::platform::x11_fit::restore(Some(session)) {
+            Ok(Some((w, h))) => {
+                let _ = apply_layout(&shared, Layout::Single(None), None);
+                info!("screen put back to {w}×{h} (the viewer who fitted it left)");
+            }
+            Ok(None) => {}
+            Err(e) => warn!("can't put the screen back: {e:#}"),
+        });
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let _ = (session, shared);
 }
 
