@@ -364,7 +364,7 @@ const input = attachInput({
     zoomScale = s;
     queueViewport();
     annotator.invalidate();
-    document.getElementById('zoom-pill').classList.toggle('hidden', s === 1);
+    showZoomPill(s !== 1);
     document.getElementById('zoom-level').textContent = `${s.toFixed(1)}×`;
     cursor.refresh();
   },
@@ -404,6 +404,18 @@ function onRecording({ on, path }) {
 }
 
 // Arrow keys over the on-screen keyboard, and the keyboard up when a text field has focus.
+// The zoom pill ("2.0× Reset"). On touch screens it covers the picture and pinching back to
+// 1× resets anyway: it shows while the zoom changes, then fades.
+const ZOOM_PILL_FADE_MS = 2000;
+let zoomPillTimer;
+function showZoomPill(zoomed) {
+  const pill = document.getElementById('zoom-pill');
+  pill.classList.toggle('hidden', !zoomed);
+  pill.classList.remove('faded');
+  clearTimeout(zoomPillTimer);
+  if (zoomed && mobile) zoomPillTimer = setTimeout(() => pill.classList.add('faded'), ZOOM_PILL_FADE_MS);
+}
+
 const keyBar = mobile ? createKeyBar({ keySink: document.getElementById('keys'), screens, sendCombo: (keys) => input.sendCombo(keys), K, storage, watch: (on) => control({ t: 'watchTextFocus', on }) }) : null;
 
 const ui = createUI({
