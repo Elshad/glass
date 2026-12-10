@@ -39,7 +39,7 @@ use crate::mailbox::{FrameSender, Mailbox};
 use crate::media::VideoSource;
 pub use crate::media::{AudioPackets, DisplayInfo, EncodedFrame, Layout};
 use crate::soft_encode::{Encoder, Frame, PixelFormat};
-use crate::win_capture::{Crop, HardwarePolicy, Rotation, SteadySize, blit, encode_wait, window_crop};
+use crate::win_capture::{Crop, HardwarePolicy, Rotation, SteadySize, StillRefine, blit, encode_wait, window_crop};
 
 /// How long an encoder waits for a new frame before checking for a keyframe request it
 /// can satisfy by re-encoding the last one (static screens produce no new frames).
@@ -964,7 +964,8 @@ fn window_stream(id: u32, [l, t, r, b]: [i32; 4]) -> DisplayInfo {
 }
 
 /// Encodes a monitor's newest picture whenever it's shown and a frame is due: at most the
-/// encoder's frame rate, and again on a keyframe request (static screens send nothing).
+/// encoder's frame rate, and again on a keyframe request; a still picture is then re-encoded
+/// a few times to sharpen it (StillRefine).
 fn encode_loop(
     monitor: Arc<Monitor>,
     rx: Arc<Mailbox<Captured>>,
@@ -986,6 +987,7 @@ fn encode_loop(
     let mut retry_at = Instant::now();
     // The helper is the video source (the secure desktop is up), not this.
     let mut held_off = false;
+    let mut refine = StillRefine::default();
     loop {
         // Another target: the picture held is of the old one; the capture sends a new one.
         let window = monitor.window.load(Ordering::Relaxed);
@@ -995,9 +997,17 @@ fn encode_loop(
             if let Some((old, _)) = last.take() {
                 rx.recycle(old.data);
             }
+            refine.stop();
         }
         let shown = monitor.slot.load(Ordering::Acquire) >= 0 && !super::secure::capturing();
-        let wait = encode_wait(shown, unsent, next_due.max(retry_at), Instant::now(), IDLE_POLL);
+        let mut wait = encode_wait(shown, unsent, next_due.max(retry_at), Instant::now(), IDLE_POLL);
+        if shown
+            && !unsent
+            && let Some(at) = refine.due_at()
+        {
+            // Due already but the link's busy: look again shortly, not in a spin.
+            wait = wait.min(at.saturating_duration_since(Instant::now()).max(crate::flow::POLL));
+        }
         let fresh = match rx.recv_timeout(wait) {
             Ok(f) => Some(f),
             Err(RecvTimeoutError::Timeout) => None,
@@ -1023,6 +1033,7 @@ fn encode_loop(
         if IDLE.load(Ordering::Relaxed) {
             if last.is_some() || encoder.is_some() || has_fresh {
                 (last, encoder, unsent) = (None, None, false);
+                refine.stop();
                 rx.clear();
                 *monitor.latest.lock().unwrap() = None;
                 *monitor.thumb.lock().unwrap() = None;
@@ -1099,8 +1110,13 @@ fn encode_loop(
             continue;
         }
         let wants_key = monitor.keyframe.load(Ordering::Relaxed);
-        // Nothing new, or too soon for it: only a keyframe request is answered now.
-        if !wants_key && (!unsent || Instant::now() < next_due) {
+        // The picture already sent, still, is due another pass to sharpen it.
+        let refining = !unsent
+            && encoder.is_some()
+            && refine.due_at().is_some_and(|at| at <= Instant::now())
+            && crate::flow::idle(slot as u8);
+        // Nothing new, or too soon for it: only a keyframe request or a refinement goes now.
+        if !wants_key && !refining && (!unsent || Instant::now() < next_due) {
             continue;
         }
         // A viewer's link is still busy (crate::flow): keep the picture and look again
@@ -1147,8 +1163,12 @@ fn encode_loop(
             enc.set_bitrate(target);
             applied_bitrate = target;
         }
-        let capture_us = if unsent { *captured_us } else { now_us() };
+        let changed = unsent;
+        let capture_us = if changed { *captured_us } else { now_us() };
         unsent = false;
+        // Re-encoding the picture already sent, only to sharpen it.
+        let refining = !changed && !force;
+        let fps_now = enc.fps();
         // A little early is on time: a 60 Hz display's frames shouldn't wait for a 60 fps
         // encoder because of jitter.
         next_due = Instant::now() + Duration::from_secs_f64(0.9 / enc.fps() as f64);
@@ -1165,17 +1185,29 @@ fn encode_loop(
                     continue;
                 }
                 since_key = if keyframe { 0 } else { since_key + 1 };
+                if refining && !keyframe {
+                    refine.sent(data.len(), Instant::now(), fps_now);
+                } else {
+                    refine.restart(Instant::now(), applied_bitrate, fps_now);
+                }
                 let _ = frames.send(Arc::new(EncodedFrame {
                     stream: slot as u8,
                     data,
                     keyframe,
                     capture_us,
                     hevc: false,
-                    refresh: false,
+                    refresh: !changed,
                 }));
             }
-            Ok(None) => {}
+            Ok(None) => {
+                if refining {
+                    refine.sent(0, Instant::now(), fps_now);
+                }
+            }
             Err(e) => {
+                if refining {
+                    refine.sent(0, Instant::now(), fps_now);
+                }
                 warn!("encode: {e:#}");
                 if enc.is_hardware() {
                     // Drop it; the picture goes again through OpenH264, as a keyframe.

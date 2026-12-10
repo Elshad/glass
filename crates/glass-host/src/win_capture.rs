@@ -198,6 +198,61 @@ impl SteadySize {
     }
 }
 
+/// Re-encodes of a still picture after it went out, each refining the last, as the Mac's
+/// capture does: a frame made under CBR during motion, or a keyframe for a viewer who just
+/// joined, is blurry, and a still screen sends nothing more, so without these it stays blurry.
+/// They stop when the budget for the bitrate is spent (rate::refresh_budget) or after 3 tiny
+/// outputs (already sharp).
+#[derive(Debug, Default)]
+pub struct StillRefine {
+    /// Re-encodes allowed, and bytes they may take in all.
+    budget: (u32, u64),
+    done: u32,
+    bytes: u64,
+    tiny: u32,
+    /// When the next one is due; none before a picture has gone out.
+    next: Option<Instant>,
+}
+
+/// Refining starts once a picture has been out this long with nothing new.
+pub const REFINE_AFTER: Duration = Duration::from_millis(150);
+/// And goes on this often.
+pub const REFINE_EVERY: Duration = Duration::from_millis(83);
+/// A re-encode this small changed next to nothing.
+const TINY_FRAME: usize = 1024;
+
+impl StillRefine {
+    /// A picture went out that wasn't a refinement (a change, or a keyframe), encoded at
+    /// `bps`: refining it starts over.
+    pub fn restart(&mut self, now: Instant, bps: u32, fps: u32) {
+        *self = Self { budget: crate::rate::refresh_budget(bps, fps), next: Some(now + REFINE_AFTER), ..Self::default() };
+    }
+
+    /// Nothing to refine (no encoder, nobody watching).
+    pub fn stop(&mut self) {
+        *self = Self::default();
+    }
+
+    /// When the next refinement is due, if there's one to come.
+    pub fn due_at(&self) -> Option<Instant> {
+        let (count, bytes) = self.budget;
+        if self.done >= count || self.bytes >= bytes || self.tiny >= 3 {
+            return None;
+        }
+        self.next
+    }
+
+    /// A refinement came out at `size` bytes (0: nothing came out).
+    pub fn sent(&mut self, size: usize, now: Instant, fps: u32) {
+        self.done += 1;
+        self.bytes += size as u64;
+        if size < TINY_FRAME {
+            self.tiny += 1;
+        }
+        self.next = Some(now + REFINE_EVERY.max(Duration::from_secs(1) / fps.max(1)));
+    }
+}
+
 /// How long an encoder's thread waits for the next picture: until the frame that's waiting is
 /// due, when there is one and it's for a stream being shown; else a while. A picture nobody
 /// is shown stays unsent, and waiting for it to be "due" would spin.
@@ -425,6 +480,47 @@ pub fn app_name(path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_still_picture_is_refined_a_while_then_left() {
+        let t0 = Instant::now();
+        let mut r = StillRefine::default();
+        assert_eq!(r.due_at(), None, "nothing went out yet");
+        r.restart(t0, 8_000_000, 60);
+        assert_eq!(r.due_at(), Some(t0 + REFINE_AFTER));
+        let mut now = t0 + REFINE_AFTER;
+        let mut n = 0;
+        while let Some(at) = r.due_at() {
+            assert!(at <= now + REFINE_EVERY);
+            now = at;
+            r.sent(20_000, now, 60);
+            n += 1;
+            assert!(n <= 8, "budget at 8 Mbps is 8 re-encodes");
+        }
+        assert_eq!(n, 8);
+        // New motion: it starts over.
+        r.restart(now, 8_000_000, 60);
+        assert!(r.due_at().is_some());
+    }
+
+    #[test]
+    fn refining_stops_once_sharp_or_out_of_bytes() {
+        let t0 = Instant::now();
+        let mut r = StillRefine::default();
+        r.restart(t0, 36_000_000, 60);
+        for _ in 0..3 {
+            assert!(r.due_at().is_some());
+            r.sent(100, t0, 60);
+        }
+        assert_eq!(r.due_at(), None, "three tiny ones: already sharp");
+        // 2 Mbps at 30 fps: 3 re-encodes of ~16 KB in all; one huge one spends it.
+        r.restart(t0, 2_000_000, 30);
+        r.sent(200_000, t0, 30);
+        assert_eq!(r.due_at(), None);
+        r.restart(t0, 2_000_000, 30);
+        r.stop();
+        assert_eq!(r.due_at(), None);
+    }
+
     use super::*;
     use crate::soft_encode::to_i420;
     use crate::soft_encode::PixelFormat;
