@@ -16,8 +16,9 @@ pub(crate) const INSTRUCTIONS: &str = "Glass gives you a real computer: its scre
 The person who owns it can watch you live and pause or stop you at any time.\n\
 - You're on this computer unless you pass `machine`: `list_machines` shows the user's other \
 computers running Glass, and every tool takes `machine` to work on one of them.\n\
-- Given a Glass agent link (glassdesk.dev/app/#r=…&a=…), call `connect` with it: that computer \
-is then yours to use from any network, by its name as `machine`.\n\
+- Given a Glass agent link (glassdesk.dev/app/#r=…&a=…), call `connect` with it; for a computer on \
+the user's account (`account: true` in `list_machines`), pass its name as `computer` and they confirm \
+with their passkey. That computer is then yours to use from any network, by its name as `machine`.\n\
 - Start with `screenshot`. Coordinates for click, move, drag and scroll are in the pixels of the \
 latest screenshot of that display.\n\
 - On a Mac or a Windows PC, `snapshot` reads an app's window as text, with a ref on each element you can act on; \
@@ -277,8 +278,9 @@ pub(crate) fn tools() -> Value {
           "inputSchema": schema(json!({ "action": { "type": "string", "description": "Exactly what you're about to do." }, "wait_seconds": wait }), &["action"]) },
         { "name": "check_answer", "description": "The person's answer to a question confirm or request_help left pending, waiting up to wait_seconds for it.",
           "inputSchema": schema(json!({ "id": { "type": "integer", "description": "The question's id, from the pending reply." }, "wait_seconds": wait }), &["id"]) },
-        { "name": "connect", "description": "Connects to a computer from an agent link its owner made (glass link --agent; it looks like https://glassdesk.dev/app/#r=…&a=…), from any network, no Tailscale needed. Returns the computer's name: pass it as `machine` to the other tools. It stays connected (listed by list_machines) until its owner revokes it.",
-          "inputSchema": schema(json!({ "link": { "type": "string", "description": "The agent link, as given." } }), &["link"]) },
+        { "name": "connect", "description": "Connects to a computer from any network, no Tailscale needed: from an agent link its owner made (glass link --agent; it looks like https://glassdesk.dev/app/#r=…&a=…), or by the name of a computer on the owner's glassdesk.dev account (list_machines shows them, with account: true), which opens the owner's browser to confirm with their passkey and waits up to 3 minutes for it. Returns the computer's name: pass it as `machine` to the other tools. It stays connected (listed by list_machines) until its owner revokes it.",
+          "inputSchema": schema(json!({ "link": { "type": "string", "description": "The agent link, as given." },
+            "computer": { "type": "string", "description": "Instead of a link: a computer on the owner's account, by name." } }), &[]) },
     ]);
     // Hints for clients that ask before each call: looking is read-only, nothing is destructive
     // by itself (the agent confirms what is), and it's this computer, not the open world.
@@ -630,8 +632,12 @@ pub(crate) fn displays_content(displays: &Value) -> Vec<Value> {
 /// Runs one tool: the MCP `content` list, or an error message.
 fn call_tool(targets: &Targets, name: &str, args: &Value) -> Result<Vec<Value>, String> {
     if name == "connect" {
-        let link = args["link"].as_str().ok_or("connect needs the link")?;
-        let name = crate::agent_link::connect(link).map_err(|e| format!("{e:#}"))?;
+        let name = match (args["link"].as_str(), args["computer"].as_str()) {
+            (Some(link), _) => crate::agent_link::connect(link),
+            (None, Some(computer)) => crate::agent_link::connect_account(computer),
+            (None, None) => return Err("connect needs an agent link, or a computer on your account".into()),
+        }
+        .map_err(|e| format!("{e:#}"))?;
         return Ok(vec![text(format!(
             "Connected to {name}. Pass machine: \"{name}\" to the other tools to use it; start with a screenshot. \
              Its owner sees what you do and can pause or stop you."
@@ -651,7 +657,19 @@ fn call_tool(targets: &Targets, name: &str, args: &Value) -> Result<Vec<Value>, 
             .unwrap_or_default();
         let linked = crate::agent_link::names();
         list.extend(linked.iter().map(|n| json!({ "name": n, "glass": true, "linked": true })));
-        if let (Err(e), true) = (&tailnet, linked.is_empty()) {
+        // The account's computers not connected yet: `connect` with `computer` opens one.
+        if crate::account::signed_in()
+            && let Ok(Some(account)) = crate::account::computers()
+        {
+            let own = crate::account::own_key();
+            list.extend(
+                account
+                    .iter()
+                    .filter(|c| Some(&c.key) != own.as_ref() && !linked.iter().any(|n| n.eq_ignore_ascii_case(&c.name)))
+                    .map(|c| json!({ "name": c.name, "glass": true, "online": c.online, "account": true })),
+            );
+        }
+        if let (Err(e), true) = (&tailnet, list.is_empty()) {
             return Err(e.clone());
         }
         return Ok(vec![text(serde_json::to_string_pretty(&list).unwrap_or_default())]);
@@ -660,10 +678,18 @@ fn call_tool(targets: &Targets, name: &str, args: &Value) -> Result<Vec<Value>, 
     if let Some(machine) = args["machine"].as_str()
         && let Some(linked) = crate::agent_link::find(machine)
     {
-        if name == "run_command" {
-            return Err(format!("run_command isn't available on {machine} (a linked computer): use the screen"));
-        }
-        return linked.call_tool(name, args);
+        // That computer decides: run_command when its owner turned Terminal commands on.
+        return linked.call_tool(name, args).map_err(|e| {
+            if name == "run_command" && e.contains("Unknown tool") {
+                format!(
+                    "run_command isn't available on {machine}: its owner can turn on Terminal commands \
+                     (Glass › Settings › AI agents, or `glass config agent-shell on`; Glass 0.22.2 or later there). \
+                     Until then, use the screen."
+                )
+            } else {
+                e
+            }
+        });
     }
     let host = &targets.pick(args["machine"].as_str())?;
     match plan(name, args)? {

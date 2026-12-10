@@ -1,7 +1,8 @@
 //! One command in the owner's shell, for an agent on the owner's own tools (`run_command`).
 //! Off unless the owner turned `agent-shell` on: unlike the pointer and keyboard, a command
-//! isn't seen on the screen, so viewers are only told what was run. Never for an agent
-//! from another device (a grant), whatever its scopes.
+//! isn't seen on the screen, so viewers are only told what was run. An agent from another
+//! device (a grant) gets it only if the owner let it in: an agent link made here, or their
+//! account's passkey. Any other grant never does, whatever its scopes.
 
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -98,13 +99,24 @@ pub fn enabled() -> bool {
     crate::settings::load().agent_shell && crate::policy::load().allows("terminal")
 }
 
+/// Whether `actor` may run commands, or why not.
+fn allowed(actor: &crate::grants::Actor) -> Result<(), Refused> {
+    decide(actor, enabled())
+}
+
+/// `allowed`, given whether the owner's switch is on (and the organization allows it).
+fn decide(actor: &crate::grants::Actor, on: bool) -> Result<(), Refused> {
+    match actor {
+        crate::grants::Actor::Agent(g) if !g.from_owner() => {
+            Err(Refused("Running commands isn't available to agents on other devices.".into()))
+        }
+        _ if on => Ok(()),
+        _ => Err(Refused(OFF.into())),
+    }
+}
+
 pub async fn run(line: String, cwd: Option<String>, timeout_ms: Option<u64>, stdin: Option<String>) -> Result<Value, Refused> {
-    if matches!(crate::grants::current(), crate::grants::Actor::Agent(_)) {
-        return Err(Refused("Running commands isn't available to agents on other devices.".into()));
-    }
-    if !enabled() {
-        return Err(Refused(OFF.into()));
-    }
+    allowed(&crate::grants::current())?;
     // Paused or stopped holds it; the person using the computer doesn't (it takes no input).
     crate::computer::may_act(true).await?;
     if line.trim().is_empty() {
@@ -200,5 +212,20 @@ mod tests {
         assert_eq!(t.kept.len(), KEEP);
         assert!(t.kept.ends_with(b"end"));
         assert_eq!(t.dropped, 40 * 8192 + 3 - KEEP as u64);
+    }
+
+    #[test]
+    fn who_may_run_commands() {
+        use crate::grants::{ACCOUNT_DOMAIN, AGENT_LINK_DOMAIN, Actor, Grant};
+        let linked = Actor::Agent(Grant { domain: AGENT_LINK_DOMAIN.into(), ..Grant::for_test(None) });
+        let account = Actor::Agent(Grant { domain: ACCOUNT_DOMAIN.into(), ..Grant::for_test(None) });
+        let other = Actor::Agent(Grant { domain: "agent.example".into(), ..Grant::for_test(None) });
+        // The owner's own agents, agent links and the owner's account: when the switch is on.
+        for a in [&Actor::Owner, &linked, &account] {
+            assert!(decide(a, true).is_ok());
+            assert_eq!(decide(a, false).unwrap_err().0, OFF);
+        }
+        // Any other agent from another device: never.
+        assert!(decide(&other, true).is_err());
     }
 }

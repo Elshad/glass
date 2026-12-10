@@ -23,7 +23,7 @@ use webrtc::peer_connection::{
     RTCPeerConnectionState, RTCSessionDescription, Registry, register_default_interceptors,
 };
 
-use crate::remote::{AGENT_CHANNEL, b64url_decode};
+use crate::remote::{AGENT_CHANNEL, b64url, b64url_decode};
 
 const STUN: &str = "stun:stun.cloudflare.com:3478";
 /// Largest data channel message sent.
@@ -631,7 +631,7 @@ impl Linked {
         let v: Value = serde_json::from_slice(&reply).unwrap_or_default();
         if status != 200 {
             bail!(
-                "{} no longer lets this agent in ({}): ask its owner for a new link (glass link --agent)",
+                "{} no longer lets this agent in ({}): connect again (a new agent link, or connect with computer for one on your account)",
                 self.name(),
                 v["error_description"].as_str().unwrap_or("refused")
             );
@@ -749,10 +749,61 @@ async fn connect_async(link: &str) -> Result<String> {
         "that link is for a person's browser. Ask the computer's owner for an agent link: glass link --agent (or Glass › Invite an agent)",
     )?;
     let peer = open(&p.base, &p.key).await?;
-    let host = crate::remote::agent_host_for(&b64url_decode(&p.key).context("bad key")?);
+    sign_in(peer, p.base, p.key, crate::grants::LINK_GRANT, &[("code", &code)]).await
+}
+
+/// `connect` to a computer on the account this computer's Glass is signed in to, by name: the
+/// owner's passkey, in their browser, says yes to this agent. Returns its name.
+pub fn connect_account(name: &str) -> Result<String> {
+    let list = crate::account::computers()?
+        .context("this computer's Glass isn't signed in to your account: glass account sign-in (or Glass › Settings › Your account)")?;
+    let lower = name.trim().to_lowercase();
+    let c = list.iter().find(|c| c.name.to_lowercase() == lower).with_context(|| {
+        let names: Vec<_> = list.iter().map(|c| c.name.as_str()).collect();
+        format!("no computer called {name:?} on your account (it has: {})", names.join(", "))
+    })?;
+    ensure!(c.online, "{} is offline", c.name);
+    let (base, key) = (crate::remote::base().trim_end_matches('/').to_string(), c.key.clone());
+    let mut raw = [0u8; 32];
+    crate::control::getrandom(&mut raw)?;
+    let secret = b64url(&raw);
+    let id = crate::remote::id_for(&b64url_decode(&key).context("bad key")?);
+    let url = format!("{base}/computers#grant={id}.{}", crate::actions::grant_hash(&secret));
+    runtime().block_on(async {
+        tokio::time::timeout(ACCOUNT_WAIT, async {
+            let peer = open(&base, &key).await?;
+            open_browser(&url);
+            sign_in(peer, base.clone(), key.clone(), crate::grants::ACCOUNT_GRANT, &[("secret", &secret)]).await
+        })
+        .await
+        .unwrap_or_else(|_| Err(anyhow::anyhow!("no answer from {} in {}s", c.name, ACCOUNT_WAIT.as_secs())))
+    })
+    .map_err(|e| e.context(format!("if your browser didn't open, confirm with your passkey at {url}")))
+}
+
+/// Connecting and the passkey's yes (crate::actions::GRANT_WAIT), with a little to spare.
+const ACCOUNT_WAIT: Duration = Duration::from_secs(240);
+
+/// Opens `url` in this computer's browser, for the person at it.
+fn open_browser(url: &str) {
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(windows)]
+    let r = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let r = std::process::Command::new("xdg-open").arg(url).spawn();
+    if let Err(e) = r {
+        tracing::warn!("couldn't open the browser: {e}");
+    }
+}
+
+/// Registers this agent with the computer at the end of `peer`, trades `grant_type` (with
+/// `params`) for a grant, and remembers the computer. Returns its name.
+async fn sign_in(peer: Peer, base: String, key: String, grant_type: &str, params: &[(&str, &str)]) -> Result<String> {
+    let host = crate::remote::agent_host_for(&b64url_decode(&key).context("bad key")?);
     let registration = json!({
         "client_name": format!("Glass MCP on {}", crate::support::computer_name()),
-        "grant_types": [crate::grants::LINK_GRANT, "refresh_token"],
+        "grant_types": [grant_type, "refresh_token"],
         "token_endpoint_auth_method": "none",
         "redirect_uris": [],
     })
@@ -776,11 +827,9 @@ async fn connect_async(link: &str) -> Result<String> {
             .unwrap_or("agents are off there, or its Glass is too old for agent links")
     );
     let client_id = v["client_id"].as_str().context("no client id")?.to_string();
-    let body = form(&[
-        ("grant_type", crate::grants::LINK_GRANT),
-        ("code", &code),
-        ("client_id", &client_id),
-    ]);
+    let mut pairs = vec![("grant_type", grant_type), ("client_id", client_id.as_str())];
+    pairs.extend_from_slice(params);
+    let body = form(&pairs);
     let (status, reply) = request(
         &peer,
         &host,
@@ -835,7 +884,7 @@ async fn connect_async(link: &str) -> Result<String> {
     let taken = |n: &str| {
         names().iter().any(|m| {
             m.eq_ignore_ascii_case(n)
-                && find(m).is_some_and(|l| l.saved.lock().unwrap().key != p.key)
+                && find(m).is_some_and(|l| l.saved.lock().unwrap().key != key)
         })
     };
     if taken(&name) {
@@ -847,8 +896,8 @@ async fn connect_async(link: &str) -> Result<String> {
     }
     let saved = Saved {
         name: name.clone(),
-        base: p.base,
-        key: p.key,
+        base,
+        key,
         client_id,
         refresh,
     };

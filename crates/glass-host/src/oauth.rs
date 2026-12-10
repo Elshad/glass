@@ -337,7 +337,7 @@ async fn server_metadata(headers: HeaderMap) -> Response<Body> {
         "registration_endpoint": format!("{iss}/oauth/register"),
         "response_types_supported": ["code"],
         "response_modes_supported": ["query"],
-        "grant_types_supported": ["authorization_code", "refresh_token", "client_credentials", grants::LINK_GRANT],
+        "grant_types_supported": ["authorization_code", "refresh_token", "client_credentials", grants::LINK_GRANT, grants::ACCOUNT_GRANT],
         "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": ["none", "client_secret_basic", "client_secret_post", "private_key_jwt"],
         "token_endpoint_auth_signing_alg_values_supported": ["ES256", "RS256"],
@@ -685,7 +685,7 @@ fn validate_registration(body: &Value) -> Result<(Vec<String>, String, Vec<Strin
         .as_array()
         .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
         .unwrap_or_else(|| vec!["authorization_code".into(), "refresh_token".into()]);
-    if grant_types.iter().any(|g| !matches!(g.as_str(), "authorization_code" | "refresh_token" | "client_credentials" | grants::LINK_GRANT)) {
+    if grant_types.iter().any(|g| !matches!(g.as_str(), "authorization_code" | "refresh_token" | "client_credentials" | grants::LINK_GRANT | grants::ACCOUNT_GRANT)) {
         return Err(bad("unsupported grant_types"));
     }
     if grant_types.iter().any(|g| g == "authorization_code") && redirect_uris.is_empty() {
@@ -695,6 +695,40 @@ fn validate_registration(body: &Value) -> Result<(Vec<String>, String, Vec<Strin
         return Err(bad("client_credentials needs a client that authenticates"));
     }
     Ok((redirect_uris, method, grant_types))
+}
+
+/// A grant the owner made themselves (an agent link, their passkey): every scope, no consent page.
+fn owner_grant(c: &ClientInfo, domain: &str, approved_by: &str, how: &str) -> Response<Body> {
+    let now = grants::now();
+    let made = grants::create(Grant {
+        id: grants::random("grant_")[..20].to_string(),
+        client_id: c.id.clone(),
+        client_name: c.name.clone(),
+        domain: domain.into(),
+        subject: "user".into(),
+        scopes: grants::SCOPES.iter().map(|s| s.to_string()).collect(),
+        apps: None,
+        created: now,
+        last_used: now,
+        approved_by: approved_by.into(),
+        revoked: false,
+        refresh: None,
+        retired: Vec::new(),
+        rotated: 0,
+        access: Vec::new(),
+    });
+    match made {
+        Ok((g, issued)) => {
+            info!("agents: {} can now {} (from {domain})", g.client_name, g.summary());
+            crate::push::activity(
+                &format!("{} can use this computer", g.client_name),
+                &format!("{how} Revoke it in Glass or with glass agents revoke."),
+                "agent-granted",
+            );
+            token_response(&g, issued)
+        }
+        Err(e) => oauth_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", &e.to_string()),
+    }
 }
 
 fn client_json(c: &grants::Client, iss: &str, secret: Option<&str>, registration: Option<&str>) -> Value {
@@ -1526,36 +1560,20 @@ async fn token(headers: HeaderMap, axum::Form(f): axum::Form<HashMap<String, Str
                 Ok(false) => return bad_grant("that link was used already, or has expired; make a new one with glass link --agent"),
                 Err(e) => return oauth_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", &e.to_string()),
             }
-            let now = grants::now();
-            let made = grants::create(Grant {
-                id: grants::random("grant_")[..20].to_string(),
-                client_id: c.id.clone(),
-                client_name: c.name.clone(),
-                domain: "an agent link".into(),
-                subject: "user".into(),
-                scopes: grants::SCOPES.iter().map(|s| s.to_string()).collect(),
-                apps: None,
-                created: now,
-                last_used: now,
-                approved_by: "an agent link made on this computer".into(),
-                revoked: false,
-                refresh: None,
-                retired: Vec::new(),
-                rotated: 0,
-                access: Vec::new(),
-            });
-            match made {
-                Ok((g, issued)) => {
-                    info!("agents: {} can now {} (from an agent link)", g.client_name, g.summary());
-                    crate::push::activity(
-                        &format!("{} can use this computer", g.client_name),
-                        "It opened an agent link. Revoke it in Glass or with glass agents revoke.",
-                        "agent-granted",
-                    );
-                    token_response(&g, issued)
-                }
-                Err(e) => oauth_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", &e.to_string()),
+            owner_grant(&c, grants::AGENT_LINK_DOMAIN, "an agent link made on this computer", "It opened an agent link.")
+        }
+        // The owner's account: their passkey, pinned here, says yes to this agent's secret.
+        Some(grants::ACCOUNT_GRANT) => {
+            let Some(secret) = f.get("secret") else {
+                return oauth_error(StatusCode::BAD_REQUEST, "invalid_request", "secret is required");
+            };
+            if !crate::actions::opens() {
+                return bad_grant("this computer doesn't let your passkey open it: on it, add it to your account again (glass account add), or turn it on with glass config account-open on");
             }
+            if !crate::actions::wait_grant(secret).await {
+                return bad_grant("no passkey said yes in time");
+            }
+            owner_grant(&c, grants::ACCOUNT_DOMAIN, "your account's passkey", "Your passkey let it in.")
         }
         Some("refresh_token") => {
             let Some(rt) = f.get("refresh_token") else {
@@ -1759,7 +1777,7 @@ async fn mcp(headers: HeaderMap, body: axum::body::Bytes) -> Response<Body> {
         "tools/list" => json!({ "tools": tools_for(&g) }),
         "tools/call" => {
             let name = req["params"]["name"].as_str().unwrap_or("");
-            if !crate::mcp::tools().as_array().is_some_and(|t| t.iter().any(|t| t["name"] == name)) || matches!(name, "list_machines" | "run_command") {
+            if !crate::mcp::tools().as_array().is_some_and(|t| t.iter().any(|t| t["name"] == name)) || !offered(&g, name, crate::shell::enabled()) {
                 return Json(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32602, "message": format!("Unknown tool: {name}") } })).into_response();
             }
             let args = match req["params"]["arguments"].clone() {
@@ -1793,6 +1811,16 @@ async fn mcp(headers: HeaderMap, body: axum::body::Bytes) -> Response<Body> {
 
 /// The tools this grant can use: this computer only (no `machine`), and only looking for a
 /// view-only grant.
+/// Whether a grant is offered a tool at all: never `list_machines`; `run_command` only for a
+/// grant the owner made (agent link, passkey), when they turned Terminal commands on (`shell`).
+fn offered(g: &Grant, tool: &str, shell: bool) -> bool {
+    match tool {
+        "list_machines" => false,
+        "run_command" => shell && g.from_owner(),
+        _ => true,
+    }
+}
+
 /// The scope a tool needs.
 fn needed(tool: &str) -> &'static str {
     if crate::mcp::looks_only(tool) { grants::VIEW } else { grants::USE }
@@ -1804,7 +1832,7 @@ fn tools_for(g: &Grant) -> Vec<Value> {
         .cloned()
         .unwrap_or_default()
         .into_iter()
-        .filter(|t| !matches!(t["name"].as_str(), Some("list_machines" | "run_command")))
+        .filter(|t| offered(g, t["name"].as_str().unwrap_or(""), crate::shell::enabled()))
         .filter(|t| g.has(needed(t["name"].as_str().unwrap_or(""))))
         .map(|mut t| {
             if let Some(p) = t["inputSchema"]["properties"].as_object_mut() {

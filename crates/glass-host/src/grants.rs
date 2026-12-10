@@ -137,6 +137,14 @@ pub const LINK_SECS: u64 = 15 * 60;
 /// The grant type an agent link is traded with at the token endpoint.
 pub const LINK_GRANT: &str = "urn:glass:params:oauth:grant-type:agent-link";
 
+/// The identity an agent link's grant is shown with (it has no verified domain).
+pub const AGENT_LINK_DOMAIN: &str = "an agent link";
+/// The grant type an agent signed in with the owner's account is let in with, once the owner's
+/// pinned passkey says yes (`secret` is the one whose hash the passkey signed).
+pub const ACCOUNT_GRANT: &str = "urn:glass:params:oauth:grant-type:account-passkey";
+/// The identity such a grant is shown with.
+pub const ACCOUNT_DOMAIN: &str = "your account";
+
 /// A new agent link's code (`glass link --agent`).
 pub fn new_link() -> Result<String> {
     let code = random("gak_");
@@ -233,6 +241,12 @@ pub struct Access {
 }
 
 impl Grant {
+    /// Whether the owner let it in themselves: an agent link made on this computer, or their
+    /// account's passkey. Such a grant may run commands when Terminal commands is on.
+    pub fn from_owner(&self) -> bool {
+        self.domain == AGENT_LINK_DOMAIN || self.domain == ACCOUNT_DOMAIN
+    }
+
     /// A full-access grant for tests, optionally limited to some apps.
     #[cfg(test)]
     pub fn for_test(apps: Option<Vec<String>>) -> Grant {
