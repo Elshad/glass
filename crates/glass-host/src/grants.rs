@@ -1175,7 +1175,7 @@ mod tests {
     }
 
     fn store(clients: Vec<Client>, grants: Vec<Grant>) -> Store {
-        Store { enabled: true, public: false, clients, grants }
+        Store { enabled: true, public: false, clients, grants, links: Vec::new() }
     }
 
     #[test]
