@@ -635,6 +635,34 @@ test.describe('clipboard and files', () => {
     expect(here.size).toEqual([1, 1]);
   });
 
+  it('copies from the host after a click that copied (a menu or Copy button)', async ({ page, host }) => {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: host.base });
+    await open(page, host);
+    await page.evaluate(() => navigator.clipboard.writeText('before'));
+    await page.locator('#screens canvas').first().click();
+    // The click lands on the host's Copy: its clipboard changes a moment later.
+    await host.post('/test/clipboard', 'copied with the mouse');
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('copied with the mouse');
+  });
+
+  it('leaves this device\'s clipboard alone when the host echoes a paste', async ({ page, host }) => {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: host.base });
+    await open(page, host);
+    await page.evaluate(() => navigator.clipboard.write([new ClipboardItem({
+      'text/plain': new Blob(['echo'], { type: 'text/plain' }),
+      'text/html': new Blob(['<b>echo</b>'], { type: 'text/html' }),
+    })]));
+    await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.setData('text/plain', 'echo');
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await expect.poll(() => host.get('/test/clipboard')).toBe('echo');
+    await host.post('/test/clipboard', 'echo');
+    await expect.poll(() => host.clientLog('mac clipboard changed').length).toBeGreaterThan(0);
+    expect(await page.evaluate(async () => [...(await navigator.clipboard.read())[0].types].sort())).toEqual(['text/html', 'text/plain']);
+  });
+
   it('uploads files to the host', async ({ page, host }) => {
     await open(page, host);
     const body = Buffer.alloc(3 * 1024 * 1024, 7);

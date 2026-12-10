@@ -37,7 +37,7 @@ const SHIFT_KEYCODES = [MAC_KEYCODES.ShiftLeft, MAC_KEYCODES.ShiftRight];
  * @param keySink     hidden textarea that holds keyboard focus (and summons the iPad keyboard)
  * @param send        (kind, fields) => void, sends one input event
  * @param control     (msg) => void, sends a control message
- * @param nextClipboard () => Promise<{ text, html?, image }>, the next Mac clipboard
+ * @param nextClipboard (timeoutMs, { onlyNew }) => Promise<{ text, html?, image }>, the next Mac clipboard
  * @param onMacCopy   (clip) => void, after ⌘C/⌘X: put its rich text or image here too
  * @param onPaste     ({ text, html?, image? }) => void, this device's clipboard, to paste on the Mac
  * @param localShortcut (keydown) => action | undefined, Glass's own shortcuts (viewer-keys.js)
@@ -184,6 +184,21 @@ export function attachInput({
   // ---- Mouse, trackpad and pen: direct mapping ----
 
   const buttons = new Set(); // pressed on the host by a mouse or pen
+
+  /**
+   * Puts the host's next clipboard on this device. Called during a key or click, which
+   * Safari needs for the write; the item resolves once the host reports the change. With
+   * `onlyNew`, nothing is written unless the clipboard changes (a click that copied, from
+   * a menu or a Copy button), instead of falling back to the last one (⌘C of the same text).
+   */
+  function copyFromHost(onlyNew = false) {
+    if (!navigator.clipboard?.write) return;
+    const clip = nextClipboard(CLIPBOARD_WAIT_MS, { onlyNew });
+    const text = clip.then((c) => new Blob([c.text], { type: 'text/plain' }));
+    navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })]).catch(() => {});
+    // Rich text or an image: written again, whole, once it's here.
+    clip.then(onMacCopy, () => {});
+  }
   /** `pointerup` means no button is left down, whichever it names. */
   function releaseButtons() {
     for (const button of buttons) send(Input.UP, { button });
@@ -231,6 +246,7 @@ export function attachInput({
   });
   screens.addEventListener('pointerup', (e) => {
     e.preventDefault();
+    if (canvasOf(e)) copyFromHost(true);
     if (e.pointerType === 'touch') return trackpad ? tpUp(e) : touchUp(e);
     if (e.pointerType === 'pen') sendPen(e);
     sendMove(e.clientX, e.clientY, canvasOf(e));
@@ -773,15 +789,9 @@ export function attachInput({
       }, PASTE_FALLBACK_MS);
       return;
     }
-    if (copyHeld(e) && (code === 'KeyC' || code === 'KeyX') && navigator.clipboard?.write) {
-      // Must be called during the keydown for Safari; the item resolves once the
-      // Mac reports its new clipboard.
-      const clip = nextClipboard(CLIPBOARD_WAIT_MS);
-      const text = clip.then((c) => new Blob([c.text], { type: 'text/plain' }));
-      navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })]).catch(() => {});
-      // Rich text or an image: written again, whole, once it's here.
-      clip.then(onMacCopy, () => {});
-    }
+    // Must be called during the keydown for Safari; the item resolves once the Mac
+    // reports its new clipboard.
+    if (copyHeld(e) && (code === 'KeyC' || code === 'KeyX')) copyFromHost();
 
     e.preventDefault();
     if (macHost && remapCtrl && !pc && !cmdForCtrl && e.ctrlKey && !cmdHeld(e) && stolenByIPad(code, e.shiftKey)) {

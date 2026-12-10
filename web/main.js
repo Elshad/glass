@@ -43,6 +43,10 @@ const SHORTCUTS = [
 const TOKEN_KEY = 'glass.token';
 const RESOLUTION_KEY = 'glass.resolution'; // 'auto' (sized to this screen) or 'native'
 const SHARP_KEY = 'glass.sharp'; // '1': sharp text (for reading)
+const LOW_DATA_KEY = 'glass.lowData'; // '1': a smaller picture, for slow networks
+// Low data asks for this share of the screen's device pixels: about 40% of the pixels, with
+// text still readable (plain CSS pixels were too soft on a 3× phone).
+const LOW_DATA_SCALE = 0.6;
 const PASS_KEY = 'glass.pass'; // guest pass from a magic link: { pass, expires }
 const SWAP_KEY = 'glass.swapCmdOption';
 const CTRL_AS_CMD_KEY = 'glass.ctrlAsCmd';
@@ -258,6 +262,7 @@ let appSent = '';
 let perms = { input: true, clipboard: true, files: true, owner: true };
 let features = {};
 let sharpWanted = storage((s) => s.getItem(SHARP_KEY)) === '1';
+let lowData = storage((s) => s.getItem(LOW_DATA_KEY)) === '1';
 let sharpPending = false; // to ask for once the first picture is up
 let sharpMode = 'off'; // what the host is doing: 'off', 'sharp' or '4:2:2'
 let deniedMsg; // why the host last turned us away
@@ -268,7 +273,8 @@ let passToast; // "You're in", taken back if the person at the computer says no
 // { text, html?, image } where `image` says there's one to fetch (macImages).
 let clipboardWaiters = [];
 let lastMacClipboard;
-function nextClipboard(timeoutMs) {
+function nextClipboard(timeoutMs, { onlyNew = false } = {}) {
+  if (!perms.clipboard) return Promise.reject(new Error('clipboard is off'));
   return new Promise((resolve, reject) => {
     const waiter = { resolve, reject };
     clipboardWaiters.push(waiter);
@@ -276,11 +282,27 @@ function nextClipboard(timeoutMs) {
       if (clipboardWaiters.includes(waiter)) {
         clipboardWaiters = clipboardWaiters.filter((w) => w !== waiter);
         // Nothing new (e.g. copied the same text again): fall back to the last known value.
-        if (lastMacClipboard !== undefined) resolve(lastMacClipboard);
+        if (lastMacClipboard !== undefined && !onlyNew) resolve(lastMacClipboard);
         else reject(new Error('no clipboard update'));
       }
     }, timeoutMs);
   });
+}
+
+// What this device last put on the Mac's clipboard: the Mac reporting it back isn't news.
+let sentClip = { text: undefined, at: 0 };
+const ECHO_MS = 3000;
+
+/**
+ * The Mac's clipboard changed with no key or click here waiting for it (a copy by the
+ * Mac's own shortcut, or after a slow menu): copy it here too, where the browser allows a
+ * write without a gesture (Chrome, Edge, while this page is in front).
+ */
+function syncFromHost(clip) {
+  if (!document.hasFocus() || !navigator.clipboard?.write) return;
+  if (!clip.text && !clip.html && !clip.image) return;
+  navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([clip.text], { type: 'text/plain' }) })])
+    .then(() => copyRich(clip), () => {});
 }
 
 // The Mac clipboard's image, fetched when needed (it can be several MB).
@@ -327,6 +349,7 @@ function sendClip({ text = '', html, image }, paste = false) {
     image = undefined;
     if (!text && !html) return;
   }
+  sentClip = { text, at: performance.now() };
   if (image) worker.postMessage({ type: 'sendClipboard', clip: { text, html, image, paste } });
   else control({ t: 'clipboard', text, ...(html && { html }), paste });
 }
@@ -416,6 +439,30 @@ function showZoomPill(zoomed) {
   if (zoomed && mobile) zoomPillTimer = setTimeout(() => pill.classList.add('faded'), ZOOM_PILL_FADE_MS);
 }
 
+function setSharp(on) {
+  sharpWanted = on;
+  sharpPending = false;
+  storage((s) => s.setItem(SHARP_KEY, on ? '1' : '0'));
+  memory.set(profileId(), { sharp: on });
+  ui.setSharp({ on });
+  control({ t: 'sharp', on });
+  // Sharp text asks for full size: the opposite of low data.
+  if (on && lowData) setLowData(false);
+  // Back to sizing by this screen: the host ignored our viewport while sharp.
+  if (!on) queueViewport(true);
+  log('info', `sharp text ${on ? 'on' : 'off'}`);
+}
+
+/** Low data: a smaller picture than this screen's pixels, for slow or capped networks. */
+function setLowData(on) {
+  lowData = on;
+  storage((s) => s.setItem(LOW_DATA_KEY, on ? '1' : '0'));
+  ui.setLowData(on);
+  if (on && sharpWanted) setSharp(false);
+  queueViewport(true);
+  log('info', `low data ${on ? 'on' : 'off'}`);
+}
+
 const keyBar = mobile ? createKeyBar({ keySink: document.getElementById('keys'), screens, sendCombo: (keys) => input.sendCombo(keys), K, storage, watch: (on) => control({ t: 'watchTextFocus', on }) }) : null;
 
 const ui = createUI({
@@ -423,17 +470,9 @@ const ui = createUI({
   onWakeMachine: (m) => control({ t: 'wake', dns: m.dns }),
   onSelectMachine: (m) => switchMachine(machineId(m), m.name),
   onSelectDisplay: (id) => selectDisplay(id),
-  onSharp: (on) => {
-    sharpWanted = on;
-    sharpPending = false;
-    storage((s) => s.setItem(SHARP_KEY, on ? '1' : '0'));
-    memory.set(profileId(), { sharp: on });
-    ui.setSharp({ on });
-    control({ t: 'sharp', on });
-    // Back to sizing by this screen: the host ignored our viewport while sharp.
-    if (!on) queueViewport(true);
-    log('info', `sharp text ${on ? 'on' : 'off'}`);
-  },
+  onSharp: (on) => setSharp(on),
+  lowData,
+  onLowData: (on) => setLowData(on),
   onListWindows: () => control({ t: 'listWindows' }),
   onSelectWindow: (id) => {
     streamedWindows.add(id);
@@ -1111,6 +1150,7 @@ function onControl(msg) {
       ui.setWindowsAvailable(Boolean(msg.features?.windows));
       // Sharp text is this device's choice: ask again on every (re)connect.
       sharpMode = 'off';
+      if (lowData) sharpWanted = false; // low data wins: sharp would ask for full size
       ui.setSharp({ available: perms.input, on: sharpWanted && perms.input, mode: 'off' });
       sharpPending = sharpWanted && perms.input;
       {
@@ -1250,8 +1290,14 @@ function onControl(msg) {
     case 'clipboard':
       log('info', 'mac clipboard changed', { length: msg.text.length, html: Boolean(msg.html), image: Boolean(msg.image) });
       lastMacClipboard = { text: msg.text, html: msg.html, image: Boolean(msg.image) };
-      for (const w of clipboardWaiters) w.resolve(lastMacClipboard);
-      clipboardWaiters = [];
+      // Our own paste coming back: leave this device's (maybe richer) clipboard alone.
+      if (msg.text === sentClip.text && performance.now() - sentClip.at < ECHO_MS) break;
+      if (clipboardWaiters.length) {
+        for (const w of clipboardWaiters) w.resolve(lastMacClipboard);
+        clipboardWaiters = [];
+      } else {
+        syncFromHost(lastMacClipboard);
+      }
       break;
     case 'term':
       terminal.onMessage(msg);
@@ -1507,11 +1553,13 @@ function sendViewport() {
     }
     // Before the first layout: this window, near enough for the first picture's size.
     const area = areas.get(elements[i])?.[0] ? areas.get(elements[i]) : firstViewport ? [innerWidth, innerHeight] : undefined;
-    if (resolutionMode !== 'auto' || !area || !area[0]) {
+    // Low data sizes the picture under every resolution setting: full size is what it saves.
+    if ((resolutionMode !== 'auto' && !lowData) || !area || !area[0]) {
       streams.push(null);
       continue;
     }
-    const scale = devicePixelRatio * zoomScale * pressureScale;
+    const pixels = lowData ? Math.max(1, devicePixelRatio * LOW_DATA_SCALE) : devicePixelRatio;
+    const scale = pixels * zoomScale * pressureScale;
     streams.push([Math.round(area[0] * scale), Math.round(area[1] * scale)]);
   }
   firstViewport = false;
@@ -2217,6 +2265,7 @@ async function onFirstWelcome() {
       const path = new URL(req.url).pathname;
       if (path.endsWith('/shared/text')) {
         const text = await r.text();
+        sentClip = { text, at: performance.now() };
         control({ t: 'clipboard', text });
         ui.toast({ text: `On ${machineName(currentHost)}'s clipboard: ${text.length > 60 ? `${text.slice(0, 59)}…` : text}`, timeout: 5000 });
       } else if (path.includes('/shared/file/')) {
