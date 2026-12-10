@@ -19,6 +19,8 @@ const TRACKPAD_ACCEL_MAX = 2.2;
 // the gesture into a scroll without a stray click.
 const TOUCH_PRESS_DELAY_MS = 120;
 const CLIPBOARD_WAIT_MS = 1500;
+/** How far inside a picture's far edges the trackpad cursor stops, in CSS pixels. */
+const EDGE = 0.01;
 const MAX_ZOOM = 5;
 /** How long the view takes to ease to where an agent acts. */
 const FOLLOW_MS = 420;
@@ -477,9 +479,11 @@ export function attachInput({
     }
     let best;
     let bestD = Infinity;
+    // Up to the last row and column: on a phone one CSS pixel is a few host pixels, and
+    // stopping a whole one short never reaches an auto-hidden Dock.
     for (const a of areas) {
-      const x = Math.min(a.x + a.w - 1, Math.max(a.x, cursor.x));
-      const y = Math.min(a.y + a.h - 1, Math.max(a.y, cursor.y));
+      const x = Math.min(a.x + a.w - EDGE, Math.max(a.x, cursor.x));
+      const y = Math.min(a.y + a.h - EDGE, Math.max(a.y, cursor.y));
       const d = Math.hypot(x - cursor.x, y - cursor.y);
       if (d < bestD) { bestD = d; best = { a, x, y }; }
     }
