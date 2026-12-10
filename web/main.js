@@ -268,7 +268,8 @@ let passToast; // "You're in", taken back if the person at the computer says no
 // { text, html?, image } where `image` says there's one to fetch (macImages).
 let clipboardWaiters = [];
 let lastMacClipboard;
-function nextClipboard(timeoutMs) {
+function nextClipboard(timeoutMs, { onlyNew = false } = {}) {
+  if (!perms.clipboard) return Promise.reject(new Error('clipboard is off'));
   return new Promise((resolve, reject) => {
     const waiter = { resolve, reject };
     clipboardWaiters.push(waiter);
@@ -276,11 +277,27 @@ function nextClipboard(timeoutMs) {
       if (clipboardWaiters.includes(waiter)) {
         clipboardWaiters = clipboardWaiters.filter((w) => w !== waiter);
         // Nothing new (e.g. copied the same text again): fall back to the last known value.
-        if (lastMacClipboard !== undefined) resolve(lastMacClipboard);
+        if (lastMacClipboard !== undefined && !onlyNew) resolve(lastMacClipboard);
         else reject(new Error('no clipboard update'));
       }
     }, timeoutMs);
   });
+}
+
+// What this device last put on the Mac's clipboard: the Mac reporting it back isn't news.
+let sentClip = { text: undefined, at: 0 };
+const ECHO_MS = 3000;
+
+/**
+ * The Mac's clipboard changed with no key or click here waiting for it (a copy by the
+ * Mac's own shortcut, or after a slow menu): copy it here too, where the browser allows a
+ * write without a gesture (Chrome, Edge, while this page is in front).
+ */
+function syncFromHost(clip) {
+  if (!document.hasFocus() || !navigator.clipboard?.write) return;
+  if (!clip.text && !clip.html && !clip.image) return;
+  navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([clip.text], { type: 'text/plain' }) })])
+    .then(() => copyRich(clip), () => {});
 }
 
 // The Mac clipboard's image, fetched when needed (it can be several MB).
@@ -327,6 +344,7 @@ function sendClip({ text = '', html, image }, paste = false) {
     image = undefined;
     if (!text && !html) return;
   }
+  sentClip = { text, at: performance.now() };
   if (image) worker.postMessage({ type: 'sendClipboard', clip: { text, html, image, paste } });
   else control({ t: 'clipboard', text, ...(html && { html }), paste });
 }
@@ -1238,8 +1256,14 @@ function onControl(msg) {
     case 'clipboard':
       log('info', 'mac clipboard changed', { length: msg.text.length, html: Boolean(msg.html), image: Boolean(msg.image) });
       lastMacClipboard = { text: msg.text, html: msg.html, image: Boolean(msg.image) };
-      for (const w of clipboardWaiters) w.resolve(lastMacClipboard);
-      clipboardWaiters = [];
+      // Our own paste coming back: leave this device's (maybe richer) clipboard alone.
+      if (msg.text === sentClip.text && performance.now() - sentClip.at < ECHO_MS) break;
+      if (clipboardWaiters.length) {
+        for (const w of clipboardWaiters) w.resolve(lastMacClipboard);
+        clipboardWaiters = [];
+      } else {
+        syncFromHost(lastMacClipboard);
+      }
       break;
     case 'term':
       terminal.onMessage(msg);
@@ -2205,6 +2229,7 @@ async function onFirstWelcome() {
       const path = new URL(req.url).pathname;
       if (path.endsWith('/shared/text')) {
         const text = await r.text();
+        sentClip = { text, at: performance.now() };
         control({ t: 'clipboard', text });
         ui.toast({ text: `On ${machineName(currentHost)}'s clipboard: ${text.length > 60 ? `${text.slice(0, 59)}…` : text}`, timeout: 5000 });
       } else if (path.includes('/shared/file/')) {
