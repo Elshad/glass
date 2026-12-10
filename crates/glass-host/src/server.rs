@@ -2338,8 +2338,11 @@ async fn fit(ctx: &SessionCtx, session: u64, size: Option<[u32; 2]>) -> Result<(
         None => x11_fit::restore(Some(session)),
     })
     .await?;
-    match done {
-        Ok(Some((w, h))) => info!("{peer}: screen {}: {w}×{h}", if size.is_some() { "fitted" } else { "put back" }),
+    let (w, h) = match done {
+        Ok(Some((w, h))) => {
+            info!("{peer}: screen {}: {w}×{h}", if size.is_some() { "fitted" } else { "put back" });
+            (usize::from(w), usize::from(h))
+        }
         Ok(None) => return Ok(()),
         Err(e) => {
             info!("{peer}: can't fit the screen: {e:#}");
@@ -2347,8 +2350,20 @@ async fn fit(ctx: &SessionCtx, session: u64, size: Option<[u32; 2]>) -> Result<(
             let _ = ctx.ctl_tx.send(ServerMsg::Error { msg });
             return Ok(());
         }
-    }
-    // Capture and input take the new size together (capture follows RandR by itself too).
+    };
+    // Capture learns the new size from its next frame: wait for it (briefly), so the
+    // layout viewers get says the new size, not the old one.
+    let shared = ctx.shared.clone();
+    tokio::task::spawn_blocking(move || {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while std::time::Instant::now() < until
+            && !shared.video.streams().first().is_some_and(|d| (d.width, d.height) == (w, h))
+        {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    })
+    .await?;
+    // Capture and input take the new size together.
     set_layout(ctx, Layout::Single(None)).await
 }
 
