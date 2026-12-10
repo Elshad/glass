@@ -2,6 +2,14 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## 0.21.3
+
+December 9, 2026
+
+### Glass app
+
+- **The app's viewer has the phone viewer's settings.** Displays and ⋯ open panels with switches and checkmarks, as on a phone, and the toolbar is grouped as the web viewer's. New there: stats on or off, a computer's full resolution, one app's window on its own, and a question before restarting Glass or the computer.
+
 ## 0.21.2
 
 December 9, 2026

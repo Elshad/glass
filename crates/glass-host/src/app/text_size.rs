@@ -39,11 +39,6 @@ pub fn get() -> f32 {
     }
 }
 
-/// How much bigger than the default (for the few things sized in points).
-pub fn scale() -> f32 {
-    get() / DEFAULT
-}
-
 /// Sets it, keeps it, and redraws every window at it.
 pub fn set(size: f32, cx: &mut App) {
     let size = if STEPS.contains(&size) { size } else { DEFAULT };

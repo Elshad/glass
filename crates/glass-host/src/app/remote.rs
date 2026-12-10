@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent as FieldEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -34,6 +34,45 @@ struct Line {
     from: String,
     text: String,
     mine: bool,
+}
+
+/// The toolbar's settings panels, laid out as the phone viewer's sheets.
+#[derive(Clone, Copy, PartialEq)]
+enum Sheet {
+    Displays,
+    More,
+}
+
+/// What a sheet row does when clicked.
+type Act = Rc<dyn Fn(&mut RemoteView, &mut Window, &mut Context<RemoteView>)>;
+
+/// What sits at a sheet row's right: a switch, a check (one of several), or nothing.
+#[derive(Clone, Copy)]
+enum Trail {
+    None,
+    Check(bool),
+    Switch(bool),
+}
+
+/// A row in a sheet: a label, a line under it, and what clicking it does.
+struct SheetRow {
+    label: SharedString,
+    sub: Option<SharedString>,
+    trail: Trail,
+    danger: bool,
+    act: Option<Act>,
+}
+
+impl SheetRow {
+    fn new(label: impl Into<SharedString>, sub: impl Into<SharedString>, trail: Trail, act: impl Fn(&mut RemoteView, &mut Window, &mut Context<RemoteView>) + 'static) -> Self {
+        let sub: SharedString = sub.into();
+        Self { label: label.into(), sub: (!sub.is_empty()).then_some(sub), trail, danger: false, act: Some(Rc::new(act)) }
+    }
+
+    fn danger(mut self) -> Self {
+        self.danger = true;
+        self
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -110,6 +149,10 @@ pub struct RemoteView {
     token_asked: bool,
     now_playing: Option<Value>,
     sharp: bool,
+    /// The bar shows the stream's codec, frame rate, latency and bitrate (⋯ › Stats).
+    stats: bool,
+    /// Streams at the computer's own size, not sized to this window (Displays › Full size).
+    full_size: bool,
     privacy: bool,
     recording: bool,
     extended: bool,
@@ -146,6 +189,8 @@ pub struct RemoteView {
     /// How loud the computer's sound plays here (0..100).
     volume: Entity<SliderState>,
     sound_open: bool,
+    /// The settings panel open from the toolbar.
+    sheet: Option<Sheet>,
     _subs: Vec<Subscription>,
 }
 
@@ -281,6 +326,8 @@ impl RemoteView {
             token_asked: false,
             now_playing: None,
             sharp: false,
+            stats: prefs.stats.unwrap_or(false),
+            full_size: prefs.full_size.unwrap_or(false),
             privacy: false,
             recording: false,
             extended: false,
@@ -308,6 +355,7 @@ impl RemoteView {
             _tasks: vec![frames, clip, fade, pads, previews],
             volume,
             sound_open: false,
+            sheet: None,
             _subs: subs,
         }
     }
@@ -792,6 +840,15 @@ impl RemoteView {
             .iter()
             .map(|(_, r)| [(f32::from(r.size.width) * scale).round() as u32, (f32::from(r.size.height) * scale).round() as u32])
             .collect();
+        if self.full_size {
+            // Each display at its own size: [0, 0] marks it sent.
+            let none = vec![[0, 0]; sizes.len()];
+            if !sizes.is_empty() && none != self.sent_viewport {
+                self.session.control(json!({ "t": "viewport", "streams": vec![Value::Null; sizes.len()] }));
+                self.sent_viewport = none;
+            }
+            return;
+        }
         if !sizes.is_empty() && sizes.iter().all(|s| s[0] > 16 && s[1] > 16) && sizes != self.sent_viewport {
             self.sent_viewport = sizes.clone();
             self.session.viewport(&sizes);
@@ -813,64 +870,209 @@ impl RemoteView {
         .detach();
     }
 
-    fn displays_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let this = cx.entity().downgrade();
-        let previews = self.previews;
-        let displays = self.session.viewer.displays();
-        let streams = self.session.viewer.streams();
-        let showing: Vec<u32> = streams.iter().map(|s| s.display).collect();
-        let windows = self.windows.clone();
-        let ctl = self.session_control();
-        Button::new("remote-displays")
-            .small()
-            .ghost()
-            .icon(I::Monitor)
-            // Just the icon once big text would push End off the toolbar.
-            .when(!compact_toolbar(), |b| b.label(if streams.len() > 1 { format!("{} displays", streams.len()) } else { "Display".into() }))
-            .tooltip("Displays")
-            .dropdown_menu(move |mut menu, _, _| {
-                for (i, d) in displays.iter().enumerate() {
-                    let id = d["id"].as_u64().unwrap_or(0) as u32;
-                    let label = format!(
-                        "{}{} · {}×{}",
-                        if d["builtin"].as_bool().unwrap_or(false) { "Built-in" } else { "Display" },
-                        if d["main"].as_bool().unwrap_or(false) { " (main)".to_string() } else { format!(" {}", i + 1) },
-                        d["width"],
-                        d["height"]
-                    );
-                    let ctl = ctl.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(label)
-                            .checked(showing.len() == 1 && showing[0] == id)
-                            .on_click(move |_, _, _| ctl(json!({ "t": "selectDisplay", "id": id }))),
-                    );
-                }
-                if !windows.is_empty() {
-                    menu = menu.separator().label("Just one window");
-                    for w in windows.iter().take(20) {
-                        let id = w["id"].as_u64().unwrap_or(0) as u32;
-                        let label = format!("{} — {}", w["app"].as_str().unwrap_or_default(), w["title"].as_str().unwrap_or_default());
-                        let ctl = ctl.clone();
-                        menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, _| ctl(json!({ "t": "selectWindow", "id": id }))));
-                    }
-                }
-                if displays.len() > 1 {
-                    let this = this.clone();
-                    menu = menu.separator().item(PopupMenuItem::new("Previews along the bottom").checked(previews).on_click(move |_, _, cx| {
-                        let _ = this.update(cx, |v, cx| {
-                            v.previews = !v.previews;
-                            cx.notify();
-                        });
-                    }));
-                    let ctl = ctl.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new("All displays, side by side")
-                            .checked(showing.len() > 1)
-                            .on_click(move |_, _, _| ctl(json!({ "t": "showAll" }))),
-                    );
-                }
-                menu
+    /// A toolbar button opening one of the settings sheets.
+    fn sheet_button(&self, sheet: Sheet, id: &'static str, icon: I, tip: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        Popover::new(id)
+            .anchor(Anchor::TopRight)
+            .open(self.sheet == Some(sheet))
+            .on_open_change(cx.listener(move |this, open: &bool, _, cx| {
+                this.sheet = open.then_some(sheet);
+                cx.notify();
+            }))
+            .trigger(Button::new(SharedString::from(format!("{id}-btn"))).small().ghost().icon(icon).tooltip(tip).when(self.sheet == Some(sheet), |b| b.primary()))
+            .content(move |_, window, cx| {
+                let v = view.read(cx);
+                // Below the toolbar, inside the window: it scrolls instead of covering the bar.
+                let room = (window.viewport_size().height - px(100.)).max(px(200.));
+                let (title, groups) = match sheet {
+                    Sheet::Displays => ("Displays", v.displays_sheet()),
+                    Sheet::More => ("More", v.more_sheet()),
+                };
+                sheet_panel(&view, title, groups, cx).max_h(room)
             })
+    }
+
+    /// Displays, as the phone viewer's sheet: which to show, a second display, the
+    /// resolution, sharp text, fitting its desktop to this window, single apps' windows.
+    fn displays_sheet(&self) -> Vec<(Option<SharedString>, Vec<SheetRow>)> {
+        let displays = self.session.viewer.displays();
+        let showing: Vec<u32> = self.session.viewer.streams().iter().map(|s| s.display).collect();
+        let owner = self.owner();
+        let mac = self.host_os() == "macos";
+        let send = |v: Value| move |this: &mut RemoteView, _: &mut Window, _: &mut Context<RemoteView>| this.session.control(v.clone());
+        let mut groups = Vec::new();
+
+        let names = position_names(&displays);
+        let mut ordered: Vec<&Value> = displays.iter().collect();
+        ordered.sort_by_key(|d| (d["x"].as_i64().unwrap_or(0), d["y"].as_i64().unwrap_or(0)));
+        let mut which: Vec<SheetRow> = ordered
+            .iter()
+            .map(|d| {
+                let id = d["id"].as_u64().unwrap_or(0) as u32;
+                let sub = format!("{}×{}{}", d["width"], d["height"], if d["main"].as_bool().unwrap_or(false) { " · main" } else { "" });
+                let name = names.get(&id).cloned().unwrap_or_else(|| "Display".into());
+                SheetRow::new(name, sub, Trail::Check(showing.len() == 1 && showing[0] == id), send(json!({ "t": "selectDisplay", "id": id })))
+            })
+            .collect();
+        if displays.len() > 1 {
+            which.push(SheetRow::new("All displays", format!("{} side by side", displays.len()), Trail::Check(showing.len() > 1), send(json!({ "t": "showAll" }))));
+            which.push(SheetRow::new("Previews along the bottom", "To switch with", Trail::Switch(self.previews), |v, _, _| v.previews = !v.previews));
+        }
+        groups.push((None, which));
+
+        if self.feature("extend") && owner {
+            groups.push((
+                None,
+                vec![SheetRow::new("Use as a second display", "Extends the desktop", Trail::Switch(self.extended), |v, _, _| {
+                    let size = (!v.extended).then(|| v.area_pixels());
+                    v.session.control(json!({ "t": "extend", "size": size, "hidpi": v.scale > 1.5 }));
+                })],
+            ));
+        }
+
+        // Resolution: sized to this window (sharper and faster), or the computer's own.
+        let own = displays.iter().find(|d| showing.first().is_some_and(|&s| d["id"].as_u64() == Some(s as u64))).or(displays.first());
+        groups.push((
+            None,
+            vec![
+                SheetRow::new("Auto", "Sized to this window", Trail::Check(!self.full_size), |v, _, _| v.set_full_size(false)),
+                SheetRow::new(if mac { "This Mac" } else { "Full size" }, own.map_or("Full resolution".to_string(), |d| format!("{}×{}", d["width"], d["height"])), Trail::Check(self.full_size), |v, _, _| v.set_full_size(true)),
+            ],
+        ));
+
+        let sharp = self.sharp;
+        let mut picture = vec![SheetRow::new("Sharp text", "For reading", Trail::Switch(sharp), send(json!({ "t": "sharp", "on": !sharp })))];
+        if self.feature("fit") && owner {
+            picture.push(SheetRow::new("Fit this window", "Changes its display's shape while you're connected", Trail::Switch(self.fitted), |v, _, _| {
+                v.fitted = !v.fitted;
+                let size = v.fitted.then(|| v.area_pixels());
+                v.session.control(json!({ "t": "fit", "size": size }));
+            }));
+        }
+        groups.push((None, picture));
+
+        if !self.windows.is_empty() {
+            let current = (showing.len() == 1).then(|| showing[0]);
+            let apps = self
+                .windows
+                .iter()
+                .take(30)
+                .map(|w| {
+                    let id = w["id"].as_u64().unwrap_or(0) as u32;
+                    let app = w["app"].as_str().unwrap_or_default().to_string();
+                    let sub = w["title"].as_str().filter(|t| !t.is_empty() && *t != app).map_or_else(|| format!("{}×{}", w["width"], w["height"]), clip);
+                    SheetRow::new(app, sub, Trail::Check(current == Some(id)), send(json!({ "t": "selectWindow", "id": id })))
+                })
+                .collect();
+            groups.push((Some("Apps · show one window on its own".into()), apps));
+        }
+        groups
+    }
+
+    /// ⋯, as the phone viewer's sheet: stats; this device's settings; the computer's
+    /// (privacy, updates, restarts) for its owner.
+    fn more_sheet(&self) -> Vec<(Option<SharedString>, Vec<SheetRow>)> {
+        let send = |v: Value| move |this: &mut RemoteView, _: &mut Window, _: &mut Context<RemoteView>| this.session.control(v.clone());
+        let mut groups = Vec::new();
+        let mut top = vec![SheetRow::new("Stats", "Codec, frame rate and latency in the bar", Trail::Switch(self.stats), |v, _, _| {
+            v.stats = !v.stats;
+            let on = v.stats;
+            crate::viewer::prefs::update(&v.session.target.dns, |p| p.stats = Some(on));
+        })];
+        if self.host_os() == "windows" {
+            top.push(SheetRow::new("Send Ctrl+Alt+Del", "Secure attention", Trail::None, send(json!({ "t": "sas" }))));
+        }
+        groups.push((None, top));
+
+        let relative = self.relative.load(Ordering::Relaxed);
+        let swap = self.swap.load(Ordering::Relaxed);
+        groups.push((
+            Some("This device".into()),
+            vec![
+                SheetRow::new("Capture mouse", format!("For games · {} releases", crate::viewer::sys::RELEASE_HINT), Trail::Switch(relative), |v, window, cx| {
+                    if !v.captured() {
+                        v.toggle_capture(window, cx);
+                    }
+                    let on = !v.relative.load(Ordering::Relaxed);
+                    v.set_relative(on);
+                }),
+                SheetRow::new(if cfg!(target_os = "macos") { "⌘ as Ctrl" } else { "Ctrl as ⌘" }, "For this computer's shortcuts", Trail::Switch(swap), |v, _, _| {
+                    let on = !v.swap.fetch_xor(true, Ordering::Relaxed);
+                    crate::viewer::prefs::update(&v.session.target.dns, |p| p.swap = Some(on));
+                }),
+                SheetRow::new("Open in the browser", "The web viewer", Trail::None, |v, window, cx| {
+                    v.sheet = None;
+                    let target = v.session.target.clone();
+                    match &target.remote {
+                        Some((origin, key)) => super::actions::open(&format!("{origin}/app/#r={key}")),
+                        None => super::act(window, cx, move || super::actions::open_machine(&target.dns, target.at)),
+                    }
+                }),
+            ],
+        ));
+
+        if !self.owner() {
+            return groups;
+        }
+        let mut computer = Vec::new();
+        if self.feature("privacy") {
+            let privacy = self.privacy;
+            computer.push(SheetRow::new("Privacy screen", "Blanks its screen and ignores its keyboard and mouse while you're connected", Trail::Switch(privacy), send(json!({ "t": "privacy", "on": !privacy }))));
+        }
+        if let Some(version) = &self.update {
+            computer.push(SheetRow::new(format!("Update Glass to {version}"), "Reconnects in seconds", Trail::None, send(json!({ "t": "update" }))));
+        }
+        if !computer.is_empty() {
+            groups.push((Some("Computer".into()), computer));
+        }
+        if self.feature("restart") {
+            // Asked first: a restart drops everyone's connection for a while.
+            let restart = |glass: bool| {
+                move |v: &mut RemoteView, window: &mut Window, cx: &mut Context<RemoteView>| {
+                    v.sheet = None;
+                    let (question, detail) = if glass {
+                        ("Restart Glass on this computer?", "You'll reconnect in a few seconds.")
+                    } else {
+                        ("Restart this computer?", "Open apps are asked to quit. Glass reconnects once it's back and someone is logged in.")
+                    };
+                    let answer = window.prompt(PromptLevel::Warning, question, Some(detail), &["Restart", "Cancel"], cx);
+                    let send = v.session.control_sender();
+                    cx.spawn(async move |_, _| {
+                        if answer.await == Ok(0) {
+                            send(json!({ "t": "restart", "glass": glass }));
+                        }
+                    })
+                    .detach();
+                }
+            };
+            groups.push((
+                None,
+                vec![
+                    SheetRow::new("Restart Glass", "Reconnects in seconds", Trail::None, restart(true)),
+                    SheetRow::new("Restart computer", "Reconnects after someone logs in", Trail::None, restart(false)).danger(),
+                ],
+            ));
+        }
+        groups
+    }
+
+    fn set_full_size(&mut self, on: bool) {
+        if self.full_size == on {
+            return;
+        }
+        self.full_size = on;
+        crate::viewer::prefs::update(&self.session.target.dns, |p| p.full_size = Some(on));
+        // Sent again on the next layout, sized one way or the other.
+        self.sent_viewport.clear();
+        if !on {
+            let (bounds, scale) = (self.bounds, self.scale);
+            self.laid_out(bounds, scale);
+        } else {
+            let n = self.session.viewer.streams().len().max(1);
+            self.session.control(json!({ "t": "viewport", "streams": vec![Value::Null; n] }));
+            self.sent_viewport = vec![[0, 0]; n];
+        }
     }
 
     fn session_control(&self) -> Rc<dyn Fn(Value)> {
@@ -878,100 +1080,8 @@ impl RemoteView {
         Rc::new(move |v| send(v))
     }
 
-    fn more_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let this = cx.entity().downgrade();
-        let owner = self.owner();
-        let (sharp, privacy, recording, extended, fitted, mic) = (self.sharp, self.privacy, self.recording, self.extended, self.fitted, self.mic);
-        let (f_privacy, f_fit, f_extend, f_record, f_mic, f_restart) =
-            (self.feature("privacy"), self.feature("fit"), self.feature("extend"), self.feature("record"), self.feature("mic") || self.feature("mic_install"), self.feature("restart"));
-        let pc = self.host_os() == "windows";
-        let swap = self.swap.load(Ordering::Relaxed);
-        let relative = self.relative.load(Ordering::Relaxed);
-        let update = self.update.clone();
-        let target = self.session.target.clone();
-        let ctl = self.session_control();
-        let act = move |f: fn(&mut RemoteView, &mut Window, &mut Context<RemoteView>)| {
-            let this = this.clone();
-            move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                let _ = this.update(cx, |v, cx| f(v, window, cx));
-            }
-        };
-        Button::new("remote-more").small().ghost().icon(I::Settings).dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-            let c = |v: Value| {
-                let ctl = ctl.clone();
-                move |_: &ClickEvent, _: &mut Window, _: &mut App| ctl(v.clone())
-            };
-            let mut menu = menu
-                .item(PopupMenuItem::new("Sharp text").checked(sharp).on_click(c(json!({ "t": "sharp", "on": !sharp }))))
-                .item(PopupMenuItem::new("Send files…").icon(I::Folder).on_click(act(|v, w, cx| v.send_files(w, cx))))
-                .item(PopupMenuItem::new("Get files from there…").icon(I::Download).on_click(c(json!({ "t": "pickFiles" }))))
-                .item(PopupMenuItem::new("Microphone").icon(I::Mic).checked(mic).disabled(!f_mic).on_click(act(|v, _, cx| {
-                    v.mic = !v.mic;
-                    v.session.mic(v.mic);
-                    cx.notify();
-                })))
-                .item(PopupMenuItem::new(format!("Capture the mouse (games) · {} releases", crate::viewer::sys::RELEASE_HINT)).checked(relative).on_click(act(|v, window, cx| {
-                    if !v.captured() {
-                        v.toggle_capture(window, cx);
-                    }
-                    let on = !v.relative.load(Ordering::Relaxed);
-                    v.set_relative(on);
-                    cx.notify();
-                })))
-                .item(PopupMenuItem::new("⌘ as Ctrl").checked(swap).on_click(act(|v, _, cx| {
-                    let on = !v.swap.fetch_xor(true, Ordering::Relaxed);
-                    crate::viewer::prefs::update(&v.session.target.dns, |p| p.swap = Some(on));
-                    cx.notify();
-                })));
-            if pc {
-                menu = menu.item(PopupMenuItem::new("Send Ctrl+Alt+Delete").on_click(c(json!({ "t": "sas" }))));
-            }
-            menu = menu.separator();
-            if f_fit {
-                menu = menu.item(PopupMenuItem::new("Fit its desktop to this window").checked(fitted).on_click(act(|v, _, cx| {
-                    v.fitted = !v.fitted;
-                    let size = v.fitted.then(|| v.area_pixels());
-                    v.session.control(json!({ "t": "fit", "size": size }));
-                    cx.notify();
-                })));
-            }
-            if f_extend && owner {
-                menu = menu.item(PopupMenuItem::new("Use this window as another display").checked(extended).on_click(act(|v, _, cx| {
-                    let size = (!v.extended).then(|| v.area_pixels());
-                    v.session.control(json!({ "t": "extend", "size": size, "hidpi": v.scale > 1.5 }));
-                    cx.notify();
-                })));
-            }
-            if f_privacy && owner {
-                menu = menu.item(PopupMenuItem::new("Privacy mode (blank its screen)").icon(I::EyeOff).checked(privacy).on_click(c(json!({ "t": "privacy", "on": !privacy }))));
-            }
-            if f_record && owner {
-                menu = menu.item(PopupMenuItem::new(if recording { "Stop recording" } else { "Record this session" }).icon(I::Video).on_click(c(json!({ "t": "record", "on": !recording }))));
-            }
-            menu = menu.separator().item(PopupMenuItem::new("Open in the browser").icon(I::ExternalLink).on_click({
-                let target = target.clone();
-                move |_, window, cx| match &target.remote {
-                    Some((origin, key)) => super::actions::open(&format!("{origin}/app/#r={key}")),
-                    None => {
-                        let target = target.clone();
-                        super::act(window, cx, move || super::actions::open_machine(&target.dns, target.at))
-                    }
-                }
-            }));
-            if owner {
-                if let Some(v) = &update {
-                    menu = menu.item(PopupMenuItem::new(format!("Update Glass there to {v}")).icon(I::Download).on_click(c(json!({ "t": "update" }))));
-                }
-                if f_restart {
-                    menu = menu
-                        .item(PopupMenuItem::new("Restart Glass there").icon(I::RotateCw).on_click(c(json!({ "t": "restart", "glass": true }))))
-                        .item(PopupMenuItem::new("Restart the computer").icon(I::Power).on_click(c(json!({ "t": "restart", "glass": false }))));
-                }
-            }
-            menu
-        })
-    }
-
+    /// The bar along the top, grouped as the web viewer's toolbar: displays · keyboard ·
+    /// sound · files · together · tools · view, then End.
     fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let viewer = &self.session.viewer;
@@ -980,84 +1090,113 @@ impl RemoteView {
         let (color, detail) = match &status {
             Status::Live => (
                 theme.success,
-                format!(
-                    "{} · {:.0} fps · {:.0} ms · {:.1} Mb/s{}",
-                    live.codec.to_uppercase(),
-                    live.fps,
-                    live.latency_ms.max(live.rtt_ms / 2.),
-                    live.mbps,
-                    if self.privacy { " · privacy on" } else { "" }
-                ),
+                if self.stats {
+                    format!(
+                        "{} · {:.0} fps · {:.0} ms · {:.1} Mb/s{}",
+                        live.codec.to_uppercase(),
+                        live.fps,
+                        live.latency_ms.max(live.rtt_ms / 2.),
+                        live.mbps,
+                        if self.privacy { " · privacy on" } else { "" }
+                    )
+                } else if self.privacy {
+                    "Privacy screen on".into()
+                } else {
+                    String::new()
+                },
             ),
             Status::Connecting(m) => (theme.warning, m.clone()),
             Status::Refused(m) => (theme.danger, m.clone()),
         };
+        let is_live = status == Status::Live;
         let captured = self.captured();
         let audio = viewer.audio_on.load(Ordering::Relaxed);
         let has_audio = self.welcome()["audio"].as_bool().unwrap_or(false);
+        let owner = self.owner();
+        let sep = || div().flex_none().w_px().h(px(16.)).mx_1().bg(theme.border);
+        let on = |b: Button, lit: bool| if lit { b.primary() } else { b.ghost() };
+        // Keyboard and the sound: what's said about them follows what they're doing.
+        let keys_tip = if captured { format!("Keys go there · {} to release", crate::viewer::sys::RELEASE_HINT) } else { "Capture keys".into() };
         h_flex()
             .flex_none()
             .h(super::text_size::pt(40.))
             .px_3()
-            .gap_1()
+            .gap_0p5()
             .border_b_1()
             .border_color(theme.border)
             .bg(theme.background)
             .child(ui::dot(color))
-            .child(div().pl_1().text_sm().font_weight(FontWeight::MEDIUM).child(self.name()))
-            .child(div().pl_1().flex_1().min_w_0().truncate().text_xs().text_color(theme.muted_foreground).child(detail))
+            .child(div().pl_1().text_sm().font_weight(FontWeight::MEDIUM).flex_none().child(self.name()))
+            .child(div().pl_2().flex_1().min_w_0().truncate().text_xs().text_color(theme.muted_foreground).child(detail))
             .children(self.transfer.as_ref().map(|t| {
                 let pct = t.total.filter(|&n| n > 0).map_or(String::new(), |n| format!(" {}%", t.done * 100 / n));
-                div().text_xs().text_color(theme.muted_foreground).child(format!("{} {}{pct}", if t.up { "↑" } else { "↓" }, t.name))
+                div().pr_2().text_xs().text_color(theme.muted_foreground).child(format!("{} {}{pct}", if t.up { "↑" } else { "↓" }, t.name))
             }))
-            .when(self.session.viewer.displays().len() > 1 || !self.windows.is_empty(), |d| d.child(self.displays_menu(cx)))
-            .when(has_audio || self.now_playing.is_some(), |d| d.child(self.sound_menu(has_audio, audio, cx)))
-            .child(
-                Button::new("remote-chat")
-                    .small()
-                    .ghost()
-                    .icon(I::MessageSquare)
-                    .when(self.unread > 0, |b| b.label(self.unread.to_string()))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.panel = if this.panel == Panel::Chat { Panel::None } else { Panel::Chat };
-                        this.chat_open = this.panel == Panel::Chat;
-                        this.unread = 0;
-                        if this.chat_open {
-                            this.chat_input.update(cx, |s, cx| s.focus(window, cx));
-                        }
-                        cx.notify();
-                    })),
-            )
-            .when(self.owner() && self.feature("browse"), |d| {
-                d.child(Button::new("remote-files").small().ghost().icon(I::Folder).map(|b| if self.panel == Panel::Files { b.primary() } else { b }).on_click(cx.listener(|this, _, _, cx| {
-                    this.panel = if this.panel == Panel::Files { Panel::None } else { Panel::Files };
-                    this.chat_open = false;
-                    if this.panel == Panel::Files {
-                        this.list_files(this.files.path.clone());
-                    }
-                    cx.notify();
-                })))
-            })
-            .when(self.owner() && self.feature("terminal"), |d| {
-                d.child(Button::new("remote-term").small().ghost().icon(I::SquareTerminal).map(|b| if self.terminal.is_some() { b.primary() } else { b }).on_click(cx.listener(|this, _, window, cx| this.toggle_terminal(window, cx))))
-            })
-            .child(Button::new("remote-draw").small().ghost().icon(I::Pencil).map(|b| if self.drawing { b.primary() } else { b }).on_click(cx.listener(|this, _, _, cx| {
-                this.drawing = !this.drawing;
-                cx.notify();
-            })))
-            .child(self.more_menu(cx))
-            .child(
-                Button::new("remote-keys")
-                    .small()
-                    .map(|b| if captured { b.primary() } else { b.ghost() })
-                    .icon(I::Keyboard)
-                    .map(|b| {
-                        let text = if captured { format!("{} to release", crate::viewer::sys::RELEASE_HINT) } else { "Capture keys".into() };
-                        if compact_toolbar() { b.tooltip(text) } else { b.label(text) }
+            .when(is_live, |d| {
+                d.child(self.sheet_button(Sheet::Displays, "remote-displays", I::Monitor, "Displays", cx))
+                    .child(sep())
+                    .child(on(Button::new("remote-keys").small(), captured).icon(I::Keyboard).tooltip(keys_tip).on_click(cx.listener(|this, _, window, cx| this.toggle_capture(window, cx))))
+                    .child(sep())
+                    .when(has_audio || self.now_playing.is_some(), |d| d.child(self.sound_menu(has_audio, audio, cx)))
+                    .when(self.feature("mic") || self.feature("mic_install"), |d| {
+                        d.child(on(Button::new("remote-mic").small(), self.mic).icon(I::Mic).tooltip(if self.mic { "Microphone on · click to stop" } else { "Microphone" }).on_click(cx.listener(|v, _, _, cx| {
+                            v.mic = !v.mic;
+                            v.session.mic(v.mic);
+                            cx.notify();
+                        })))
                     })
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_capture(window, cx))),
-            )
-            .child(Button::new("remote-full").small().ghost().icon(if self.full_screen { I::Minimize } else { I::Maximize }).on_click(cx.listener(|this, _, window, cx| this.toggle_full_screen(window, cx))))
+                    .child(sep())
+                    .child(Button::new("remote-send").small().ghost().icon(I::Upload).tooltip("Send files to the computer").on_click(cx.listener(|this, _, window, cx| this.send_files(window, cx))))
+                    .child(Button::new("remote-get").small().ghost().icon(I::Download).tooltip("Get files from the computer").on_click(cx.listener(|this, _, _, _| this.session.control(json!({ "t": "pickFiles" })))))
+                    .when(owner && self.feature("browse"), |d| {
+                        d.child(on(Button::new("remote-files").small(), self.panel == Panel::Files).icon(I::Folder).tooltip("Files on the computer").on_click(cx.listener(|this, _, _, cx| {
+                            this.panel = if this.panel == Panel::Files { Panel::None } else { Panel::Files };
+                            this.chat_open = false;
+                            if this.panel == Panel::Files {
+                                this.list_files(this.files.path.clone());
+                            }
+                            cx.notify();
+                        })))
+                    })
+                    .child(sep())
+                    .child(
+                        on(Button::new("remote-chat").small(), self.panel == Panel::Chat)
+                            .icon(I::MessageSquare)
+                            .tooltip("Chat with everyone on this computer")
+                            .when(self.unread > 0, |b| b.label(self.unread.to_string()))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.panel = if this.panel == Panel::Chat { Panel::None } else { Panel::Chat };
+                                this.chat_open = this.panel == Panel::Chat;
+                                this.unread = 0;
+                                if this.chat_open {
+                                    this.chat_input.update(cx, |s, cx| s.focus(window, cx));
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .child(on(Button::new("remote-draw").small(), self.drawing).icon(I::Pencil).tooltip("Draw on the screen").on_click(cx.listener(|this, _, _, cx| {
+                        this.drawing = !this.drawing;
+                        cx.notify();
+                    })))
+                    .when(owner && self.feature("record"), |d| {
+                        let recording = self.recording;
+                        d.child(
+                            Button::new("remote-record")
+                                .small()
+                                .map(|b| if recording { b.danger() } else { b.ghost() })
+                                .icon(I::CircleDot)
+                                .tooltip(if recording { "Stop recording" } else { "Record on the computer" })
+                                .on_click(cx.listener(move |this, _, _, _| this.session.control(json!({ "t": "record", "on": !recording })))),
+                        )
+                    })
+                    .when(owner && self.feature("terminal"), |d| {
+                        d.child(sep()).child(on(Button::new("remote-term").small(), self.terminal.is_some()).icon(I::SquareTerminal).tooltip("Terminal").on_click(cx.listener(|this, _, window, cx| this.toggle_terminal(window, cx))))
+                    })
+                    .child(sep())
+            })
+            .child(Button::new("remote-full").small().ghost().icon(if self.full_screen { I::Minimize } else { I::Maximize }).tooltip("Full screen").on_click(cx.listener(|this, _, window, cx| this.toggle_full_screen(window, cx))))
+            .child(self.sheet_button(Sheet::More, "remote-more", I::Ellipsis, "More", cx))
+            .child(div().w_1())
             .child(Button::new("remote-close").small().danger().icon(I::Unplug).label("End").tooltip("End the session").on_click(cx.listener(|_, _, _, cx| cx.emit(Disconnect))))
     }
 
@@ -1767,7 +1906,104 @@ impl EntityInputHandler for RemoteView {
     }
 }
 
-/// Text big enough that the toolbar's labels wouldn't all fit: icons only (with tooltips).
-fn compact_toolbar() -> bool {
-    super::text_size::scale() > 1.15
+/// A settings sheet as the phone viewer's: a title, then rounded groups of rows, each with
+/// its own heading; switches and checks at the right.
+fn sheet_panel(view: &Entity<RemoteView>, title: &'static str, groups: Vec<(Option<SharedString>, Vec<SheetRow>)>, cx: &App) -> Stateful<Div> {
+    let theme = cx.theme();
+    let mut n: u32 = 0;
+    v_flex()
+        .id(title)
+        .w(super::text_size::pt(340.))
+        .overflow_y_scroll()
+        .child(div().px_1().pb_2().text_lg().font_weight(FontWeight::SEMIBOLD).child(title))
+        .children(groups.into_iter().filter(|(_, rows)| !rows.is_empty()).map(|(heading, rows)| {
+            v_flex()
+                .pb_3()
+                .children(heading.map(|h| div().px_2().pt_1().pb_1p5().text_xs().font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child(h.to_uppercase())))
+                .child(
+                    v_flex().rounded_xl().overflow_hidden().bg(theme.secondary).children(rows.into_iter().enumerate().map(|(i, row)| {
+                        n += 1;
+                        let on = matches!(row.trail, Trail::Check(true));
+                        let color = if row.danger { theme.danger } else if on { theme.primary } else { theme.foreground };
+                        h_flex()
+                            .id(("sheet-row", n))
+                            .px_3()
+                            .py_2()
+                            .min_h(px(44.))
+                            .gap_3()
+                            .when(i > 0, |d| d.border_t_1().border_color(theme.border))
+                            .cursor_pointer()
+                            .hover(|d| d.bg(theme.secondary_hover))
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(div().text_sm().text_color(color).child(row.label.clone()))
+                                    .children(row.sub.clone().map(|s| div().text_xs().text_color(theme.muted_foreground).child(s))),
+                            )
+                            .map(|d| match row.trail {
+                                Trail::Switch(checked) => d.child(Switch::new(("sheet-switch", n)).checked(checked).accessibility_label(row.label.clone())),
+                                Trail::Check(true) => d.child(gpui_kit::component::Icon::new(I::Check).small().text_color(theme.primary)),
+                                _ => d,
+                            })
+                            .when_some(row.act, |d, act| {
+                                let view = view.clone();
+                                d.on_click(move |_, window, cx| {
+                                    view.update(cx, |v, cx| {
+                                        act(v, window, cx);
+                                        cx.notify();
+                                    })
+                                })
+                            })
+                    })),
+                )
+        }))
+}
+
+/// A window's title, short enough for a menu.
+fn clip(s: &str) -> String {
+    if s.chars().count() > 32 { format!("{}…", s.chars().take(31).collect::<String>()) } else { s.to_string() }
+}
+
+/// Names displays by where they sit, as the web viewer does: Left / Right, Top / Bottom.
+fn position_names(displays: &[Value]) -> HashMap<u32, String> {
+    let get = |d: &Value, k: &str| d[k].as_i64().unwrap_or(0);
+    let span = |k: &str| displays.iter().map(|d| get(d, k)).max().unwrap_or(0) - displays.iter().map(|d| get(d, k)).min().unwrap_or(0);
+    let horizontal = span("x") >= span("y");
+    let key = if horizontal { "x" } else { "y" };
+    let mut ordered: Vec<&Value> = displays.iter().collect();
+    ordered.sort_by_key(|d| get(d, key));
+    let words = if horizontal { ["Left", "Middle", "Right"] } else { ["Top", "Middle", "Bottom"] };
+    ordered
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            let name = match displays.len() {
+                1 if d["builtin"].as_bool().unwrap_or(false) => "Built-in display".to_string(),
+                1 => "Display".to_string(),
+                2 => format!("{} display", words[if i == 0 { 0 } else { 2 }]),
+                3 => format!("{} display", words[i]),
+                _ => format!("Display {}", i + 1),
+            };
+            (d["id"].as_u64().unwrap_or(0) as u32, name)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::position_names;
+    use serde_json::json;
+
+    #[test]
+    fn displays_are_named_by_where_they_sit() {
+        let d = |id: u32, x: i64, y: i64| json!({ "id": id, "x": x, "y": y, "width": 100, "height": 100 });
+        let two = position_names(&[d(7, 1920, 0), d(3, 0, 0)]);
+        assert_eq!(two[&3], "Left display");
+        assert_eq!(two[&7], "Right display");
+        let stacked = position_names(&[d(1, 0, 0), d(2, 0, -1080), d(4, 0, 1080)]);
+        assert_eq!((stacked[&2].as_str(), stacked[&1].as_str(), stacked[&4].as_str()), ("Top display", "Middle display", "Bottom display"));
+        let one = position_names(&[json!({ "id": 1, "builtin": true })]);
+        assert_eq!(one[&1], "Built-in display");
+    }
 }

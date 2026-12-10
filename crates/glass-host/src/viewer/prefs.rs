@@ -14,6 +14,12 @@ pub struct MachinePrefs {
     /// How loud its sound plays here, 0..1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume: Option<f32>,
+    /// The bar shows the stream's numbers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stats: Option<bool>,
+    /// Streams at the computer's own size, not this window's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_size: Option<bool>,
     /// A guest pass a link was traded for (and when it runs out, unix seconds).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pass: Option<(String, u64)>,
