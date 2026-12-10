@@ -43,6 +43,10 @@ const SHORTCUTS = [
 const TOKEN_KEY = 'glass.token';
 const RESOLUTION_KEY = 'glass.resolution'; // 'auto' (sized to this screen) or 'native'
 const SHARP_KEY = 'glass.sharp'; // '1': sharp text (for reading)
+const LOW_DATA_KEY = 'glass.lowData'; // '1': a smaller picture, for slow networks
+// Low data asks for this share of the screen's device pixels: about 40% of the pixels, with
+// text still readable (plain CSS pixels were too soft on a 3× phone).
+const LOW_DATA_SCALE = 0.6;
 const PASS_KEY = 'glass.pass'; // guest pass from a magic link: { pass, expires }
 const SWAP_KEY = 'glass.swapCmdOption';
 const CTRL_AS_CMD_KEY = 'glass.ctrlAsCmd';
@@ -258,6 +262,7 @@ let appSent = '';
 let perms = { input: true, clipboard: true, files: true, owner: true };
 let features = {};
 let sharpWanted = storage((s) => s.getItem(SHARP_KEY)) === '1';
+let lowData = storage((s) => s.getItem(LOW_DATA_KEY)) === '1';
 let sharpPending = false; // to ask for once the first picture is up
 let sharpMode = 'off'; // what the host is doing: 'off', 'sharp' or '4:2:2'
 let deniedMsg; // why the host last turned us away
@@ -422,6 +427,30 @@ function onRecording({ on, path }) {
 }
 
 // Arrow keys over the on-screen keyboard, and the keyboard up when a text field has focus.
+function setSharp(on) {
+  sharpWanted = on;
+  sharpPending = false;
+  storage((s) => s.setItem(SHARP_KEY, on ? '1' : '0'));
+  memory.set(profileId(), { sharp: on });
+  ui.setSharp({ on });
+  control({ t: 'sharp', on });
+  // Sharp text asks for full size: the opposite of low data.
+  if (on && lowData) setLowData(false);
+  // Back to sizing by this screen: the host ignored our viewport while sharp.
+  if (!on) queueViewport(true);
+  log('info', `sharp text ${on ? 'on' : 'off'}`);
+}
+
+/** Low data: a smaller picture than this screen's pixels, for slow or capped networks. */
+function setLowData(on) {
+  lowData = on;
+  storage((s) => s.setItem(LOW_DATA_KEY, on ? '1' : '0'));
+  ui.setLowData(on);
+  if (on && sharpWanted) setSharp(false);
+  queueViewport(true);
+  log('info', `low data ${on ? 'on' : 'off'}`);
+}
+
 const keyBar = mobile ? createKeyBar({ keySink: document.getElementById('keys'), screens, sendCombo: (keys) => input.sendCombo(keys), K, storage, watch: (on) => control({ t: 'watchTextFocus', on }) }) : null;
 
 const ui = createUI({
@@ -429,17 +458,9 @@ const ui = createUI({
   onWakeMachine: (m) => control({ t: 'wake', dns: m.dns }),
   onSelectMachine: (m) => switchMachine(machineId(m), m.name),
   onSelectDisplay: (id) => selectDisplay(id),
-  onSharp: (on) => {
-    sharpWanted = on;
-    sharpPending = false;
-    storage((s) => s.setItem(SHARP_KEY, on ? '1' : '0'));
-    memory.set(profileId(), { sharp: on });
-    ui.setSharp({ on });
-    control({ t: 'sharp', on });
-    // Back to sizing by this screen: the host ignored our viewport while sharp.
-    if (!on) queueViewport(true);
-    log('info', `sharp text ${on ? 'on' : 'off'}`);
-  },
+  onSharp: (on) => setSharp(on),
+  lowData,
+  onLowData: (on) => setLowData(on),
   onListWindows: () => control({ t: 'listWindows' }),
   onSelectWindow: (id) => {
     streamedWindows.add(id);
@@ -1117,6 +1138,7 @@ function onControl(msg) {
       ui.setWindowsAvailable(Boolean(msg.features?.windows));
       // Sharp text is this device's choice: ask again on every (re)connect.
       sharpMode = 'off';
+      if (lowData) sharpWanted = false; // low data wins: sharp would ask for full size
       ui.setSharp({ available: perms.input, on: sharpWanted && perms.input, mode: 'off' });
       sharpPending = sharpWanted && perms.input;
       {
@@ -1519,11 +1541,13 @@ function sendViewport() {
     }
     // Before the first layout: this window, near enough for the first picture's size.
     const area = areas.get(elements[i])?.[0] ? areas.get(elements[i]) : firstViewport ? [innerWidth, innerHeight] : undefined;
-    if (resolutionMode !== 'auto' || !area || !area[0]) {
+    // Low data sizes the picture under every resolution setting: full size is what it saves.
+    if ((resolutionMode !== 'auto' && !lowData) || !area || !area[0]) {
       streams.push(null);
       continue;
     }
-    const scale = devicePixelRatio * zoomScale * pressureScale;
+    const pixels = lowData ? Math.max(1, devicePixelRatio * LOW_DATA_SCALE) : devicePixelRatio;
+    const scale = pixels * zoomScale * pressureScale;
     streams.push([Math.round(area[0] * scale), Math.round(area[1] * scale)]);
   }
   firstViewport = false;
