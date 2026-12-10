@@ -256,7 +256,7 @@ pub async fn run(
     };
     spawn_web(https_listeners, app.clone(), rustls.clone());
     spawn_web(http_listeners, app, rustls);
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     if !crate::testmode::enabled() {
         tokio::spawn(watch_displays(shared.clone()));
     }
@@ -2433,23 +2433,31 @@ fn end_extend(session: u64, shared: Arc<Shared>) {
 
 /// A streamed display that's gone for good goes back to the main display, so the picture
 /// doesn't freeze waiting for an id that won't return: a closed MacBook's stand-in display
-/// comes back under a new id whenever the displays change. A few seconds' grace, for one
-/// that's coming back.
-#[cfg(target_os = "macos")]
+/// comes back under a new id whenever the displays change, and so does a Windows display
+/// that went away (asleep, a virtual or remote display adapter) under a new device name.
+/// A few seconds' grace, for one that's coming back.
+#[cfg(any(target_os = "macos", windows))]
 async fn watch_displays(shared: Arc<Shared>) {
     const GRACE: u32 = 3;
     let mut missing = 0;
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
         // Fitting or adding a display changes them on purpose, and picks the layout after.
+        #[cfg(target_os = "macos")]
         let Ok(_one) = DISPLAY_CHANGE.try_lock() else {
             missing = 0;
             continue;
         };
         let video = shared.clone();
         let gone = tokio::task::spawn_blocking(move || {
-            let online = crate::platform::virtual_display::online_displays();
             let streams = video.video.streams();
+            if streams.is_empty() {
+                return Vec::new();
+            }
+            #[cfg(target_os = "macos")]
+            let online = crate::platform::virtual_display::online_displays();
+            #[cfg(windows)]
+            let online: Vec<u32> = video.video.displays().unwrap_or_default().iter().map(|d| d.id).collect();
             let lost: Vec<u32> = streams.iter().map(|d| d.id).filter(|id| !online.contains(id)).collect();
             // A streamed window isn't a display.
             if lost.is_empty() || online.is_empty() {

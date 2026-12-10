@@ -2,6 +2,14 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## 0.21.2
+
+December 9, 2026
+
+### Windows
+
+- **The picture no longer freezes when a display goes away.** A display that sleeps or is re-attached comes back under a new name, and the viewer stayed on the old one. Now, as on a Mac, the viewer moves to the main display after a few seconds.
+
 ## 0.21.1
 
 December 9, 2026
