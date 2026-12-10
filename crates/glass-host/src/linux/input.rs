@@ -37,6 +37,8 @@ pub struct Injector {
     x11: Option<X11Input>,
     keyboard: Option<VirtualDevice>,
     pointer: Option<VirtualDevice>,
+    /// The streamed displays, by stream number.
+    displays: Vec<u32>,
     /// Logical rect of each streamed display, by stream number.
     bounds: Vec<Rect>,
     /// Bounding box of every monitor; the absolute pointer spans this.
@@ -56,6 +58,7 @@ impl Injector {
             x11: None,
             keyboard: None,
             pointer: None,
+            displays: Vec::new(),
             bounds: Vec::new(),
             layout: Rect::default(),
             held: HashSet::new(),
@@ -95,7 +98,14 @@ impl Injector {
 
     pub fn set_displays(&mut self, displays: &[u32]) {
         self.release_all();
-        self.bounds = displays
+        self.displays = displays.to_vec();
+        self.read_rects();
+    }
+
+    /// Reads the streamed displays' rects (logical coordinates).
+    fn read_rects(&mut self) {
+        self.bounds = self
+            .displays
             .iter()
             .filter_map(|&id| video::rect_of(id))
             .collect();
@@ -336,6 +346,10 @@ impl crate::media::InputSink for Injector {
     fn set_displays(&mut self, displays: &[u32]) {
         Injector::set_displays(self, displays)
     }
+    fn displays_moved(&mut self) {
+        // Nothing to release: a drag goes on across the resize.
+        self.read_rects();
+    }
     /// X11 types any characters (spare keycodes); uinput only the layout's keys.
     fn type_text(&mut self, text: &str) -> bool {
         self.ensure_devices();
@@ -347,5 +361,42 @@ impl crate::media::InputSink for Injector {
         if let Some(r) = video::rect_of(display) {
             self.move_in(r, x, y);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(w: f64, h: f64) -> Rect {
+        Rect { x: 0.0, y: 0.0, w, h }
+    }
+
+    #[test]
+    fn pointer_follows_a_resized_screen() {
+        // No devices: only the mapping is under test.
+        let mut input = Injector {
+            x11: None,
+            keyboard: None,
+            pointer: None,
+            displays: Vec::new(),
+            bounds: Vec::new(),
+            layout: Rect::default(),
+            held: HashSet::new(),
+            buttons: [false; 3],
+            wheel: (0.0, 0.0),
+            hi_res: (0.0, 0.0),
+            pos: (0.0, 0.0),
+        };
+        video::set_rects_for_test(vec![rect(1872.0, 935.0)]);
+        input.set_displays(&[0]);
+        assert_eq!(input.bounds[0].w, 1872.0);
+
+        // xrdp resizes the screen while it streams: the capturer updates the rect and
+        // tells input (`on_resize` → `displays_moved`).
+        video::set_rects_for_test(vec![rect(2560.0, 1600.0)]);
+        crate::media::InputSink::displays_moved(&mut input);
+        assert_eq!((input.bounds[0].w, input.bounds[0].h), (2560.0, 1600.0));
+        assert_eq!((input.layout.w, input.layout.h), (2560.0, 1600.0), "relative moves span it too");
     }
 }
