@@ -293,6 +293,10 @@ enum Command {
         /// Print JSON ({url, link_expires, grant_secs, summary}) for scripts and agents.
         #[arg(long)]
         json: bool,
+        /// For an AI agent, not a person: paste it to the agent (glass mcp) and it can see and
+        /// use this computer from anywhere, until you revoke it (glass agents revoke).
+        #[arg(long, conflicts_with_all = ["view_only", "no_files", "no_clipboard", "ask", "passkey", "app", "tailnet", "list", "revoke"])]
+        agent: bool,
         /// Only for devices on your tailnet, at this computer's own address. Without it the
         /// link works from any network (over WebRTC, end-to-end encrypted; turns on remote access).
         #[arg(long)]
@@ -541,6 +545,26 @@ fn print_link(
         access::describe(access::LINK_TTL),
         access::describe(link.grant),
         link.scope.describe(),
+    );
+    Ok(())
+}
+
+/// `glass link --agent`: a link an agent opens this computer with, from anywhere.
+fn print_agent_link(json: bool) -> Result<()> {
+    anyhow::ensure!(grants::load().enabled, "Agents are turned off on this computer: turn them on with glass agents on");
+    remote::set_enabled(true)?;
+    support::owner_chose_remote();
+    let code = grants::new_link()?;
+    let url = remote::agent_link_url(&remote::HostKey::load_or_create()?, &code);
+    let minutes = grants::LINK_SECS / 60;
+    if json {
+        println!("{}", serde_json::json!({ "url": url, "link_expires_secs": grants::LINK_SECS }));
+        return Ok(());
+    }
+    println!("{url}\n");
+    println!(
+        "Give it to an agent that has Glass (glass mcp): it can then see and use this computer from\n\
+         anywhere. Works once, within {minutes} minutes. See agents: glass agents · revoke: glass agents revoke <id>"
     );
     Ok(())
 }
@@ -1080,6 +1104,7 @@ async fn async_main(args: Args) -> Result<()> {
         Some(Command::Agents { action, id, json }) => grants::cli(action, id.as_deref(), *json),
         Some(Command::Update) => update::run_cli(),
         Some(Command::Link { list: true, json, .. }) => list_passes(*json),
+        Some(Command::Link { agent: true, json, .. }) => print_agent_link(*json),
         Some(Command::Link {
             revoke: Some(id),
             json,

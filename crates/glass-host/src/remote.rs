@@ -219,6 +219,33 @@ impl HostKey {
     }
 }
 
+/// The name an agent reaching a host over WebRTC gives as its `Host` (the agents server
+/// answers to it as it would to its Tailscale name): from the host's public key, in hex
+/// (a DNS label, any case), under `.internal`, which no site can point anywhere.
+pub fn agent_host_for(public_key: &[u8]) -> String {
+    let digest = ring::digest::digest(&ring::digest::SHA256, public_key);
+    let hex: String = digest.as_ref()[..10].iter().map(|b| format!("{b:02x}")).collect();
+    format!("{hex}.remote.internal")
+}
+
+/// This host's [`agent_host_for`], once it has a remote key.
+pub fn own_agent_host() -> Option<String> {
+    static HOST: OnceLock<String> = OnceLock::new();
+    if let Some(h) = HOST.get() {
+        return Some(h.clone());
+    }
+    // Not made here: a host that never had remote access has no such name yet.
+    let pkcs8 = std::fs::read(dir().join("host-key.pk8")).ok()?;
+    let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &pkcs8, &SystemRandom::new()).ok()?;
+    Some(HOST.get_or_init(|| agent_host_for(pair.public_key().as_ref())).clone())
+}
+
+/// A link an agent opens this host with from anywhere: `glass mcp` connects over WebRTC
+/// and trades the code for a grant (crate::grants::new_link).
+pub fn agent_link_url(key: &HostKey, code: &str) -> String {
+    format!("{}/app/#r={}&a={code}", base().trim_end_matches('/'), key.public())
+}
+
 pub fn id_for(public_key: &[u8]) -> String {
     let digest = ring::digest::digest(&ring::digest::SHA256, public_key);
     b64url(&digest.as_ref()[..16])
@@ -1390,6 +1417,17 @@ async fn pipe_stream_to_channel(mut recv: wtransport::RecvStream, channel: Arc<d
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agent_host_name_is_one_lowercase_label_per_key() {
+        let a = agent_host_for(b"key one");
+        assert_eq!(a, agent_host_for(b"key one"));
+        assert_ne!(a, agent_host_for(b"key two"));
+        let (label, rest) = a.split_once('.').unwrap();
+        assert_eq!(rest, "remote.internal");
+        assert_eq!(label.len(), 20);
+        assert!(label.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+    }
 
     #[test]
     fn backoff_grows_and_starts_over_once_accepted() {
