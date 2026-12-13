@@ -71,6 +71,7 @@ mod remote;
 mod resolution;
 mod retransmit;
 mod rtp;
+mod screens;
 mod server;
 mod setup;
 mod soft_encode;
@@ -1651,9 +1652,10 @@ async fn run_host(args: Args) -> Result<()> {
             None,
         )
     } else {
-        // Keep displays (and the system) awake for as long as the host runs.
+        // Keep the computer reachable while the host runs; screens stay on only while viewed.
         let awake = platform::keep_awake();
         lid::watch();
+        screens::watch();
         if cfg!(windows) && !gamepad::supported() {
             info!("game controllers: off until ViGEmBus is installed ({})", gamepad::VIGEM_DOWNLOAD);
         }

@@ -699,6 +699,7 @@ impl Video {
             if idle {
                 info!("capture stopped: nobody is viewing or recording");
             } else {
+                super::wake_displays();
                 info!("capture started again");
             }
         }
@@ -1371,8 +1372,10 @@ impl VideoSource for Video {
     fn suspend(&self) {
         self.held.store(false, Ordering::SeqCst);
         self.sync_idle();
+        crate::screens::viewing(false);
     }
     fn resume(&self) {
+        crate::screens::viewing(true);
         self.held.store(true, Ordering::SeqCst);
         self.sync_idle();
     }
