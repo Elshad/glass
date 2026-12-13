@@ -226,6 +226,13 @@ impl GlassApp {
         let connected = vec![
             self.toggle("privacy", "Privacy screen", "Blank this screen and block its keyboard and mouse while someone's connected.", s.privacy, cx),
             self.toggle("lid-awake", "Stay awake with the lid closed", lid_detail, s.lid_awake, cx),
+            self.toggle(
+                "keep-screens-on",
+                "Keep screens on",
+                "Even when nobody's connected. Off: the screens sleep as usual, and stay on only while someone's viewing.",
+                s.keep_screens_on,
+                cx,
+            ),
             ui::row(
                 "Microphone from your devices",
                 match &snap.mic {

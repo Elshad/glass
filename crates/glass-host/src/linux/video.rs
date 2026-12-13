@@ -1244,8 +1244,10 @@ impl VideoSource for Video {
     fn suspend(&self) {
         self.held.store(false, Ordering::SeqCst);
         self.sync_active();
+        crate::screens::viewing(false);
     }
     fn resume(&self) {
+        crate::screens::viewing(true);
         self.held.store(true, Ordering::SeqCst);
         self.sync_active();
     }

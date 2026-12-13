@@ -617,9 +617,11 @@ impl VideoSource for Video {
         Video::set_layout(self, layout)
     }
     fn suspend(&self) {
-        Video::suspend(self)
+        Video::suspend(self);
+        crate::screens::viewing(false);
     }
     fn resume(&self) {
+        crate::screens::viewing(true);
         Video::resume(self)
     }
     fn suspends(&self) -> bool {

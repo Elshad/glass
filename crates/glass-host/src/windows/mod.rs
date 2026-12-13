@@ -86,8 +86,8 @@ pub fn local_app_data() -> std::path::PathBuf {
         .unwrap_or_else(|| crate::home().join("AppData").join("Local"))
 }
 
-/// Keeps the system awake while the host runs so viewers can always connect, while letting
-/// displays sleep normally when nobody is interacting. The request belongs to the calling
+/// Keeps the computer awake (so viewers can reach it) while the host runs, but lets the
+/// screens sleep as the user set ([`screens_awake`]). The request belongs to the calling
 /// thread (the host's main thread), so it lasts until the process exits.
 pub fn keep_awake() -> Option<std::process::Child> {
     // SAFETY: no preconditions.
@@ -95,6 +95,43 @@ pub fn keep_awake() -> Option<std::process::Child> {
         tracing::warn!("SetThreadExecutionState failed; the computer may sleep");
     }
     None
+}
+
+/// While someone views or records: keeps the screens on (capture wakes them). Off again, they
+/// sleep as the user set. A power request, not `SetThreadExecutionState`, since this runs on
+/// whichever thread changes capture.
+pub fn screens_awake(on: bool) {
+    use windows::Win32::System::Power::{PowerClearRequest, PowerCreateRequest, PowerRequestDisplayRequired, PowerSetRequest};
+    use windows::Win32::System::Threading::{POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0};
+    // The request's HANDLE, as an integer (a HANDLE isn't Send).
+    static HELD: std::sync::Mutex<Option<isize>> = std::sync::Mutex::new(None);
+    let mut held = HELD.lock().unwrap();
+    if on && held.is_none() {
+        let mut why: Vec<u16> = "Someone is viewing this screen\0".encode_utf16().collect();
+        let context = REASON_CONTEXT {
+            Version: 0, // POWER_REQUEST_CONTEXT_VERSION
+            Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
+            Reason: REASON_CONTEXT_0 { SimpleReasonString: windows::core::PWSTR(why.as_mut_ptr()) },
+        };
+        // SAFETY: `context` and its string outlive the call.
+        match unsafe { PowerCreateRequest(&context) } {
+            Ok(request) => {
+                // SAFETY: a request just made.
+                if let Err(e) = unsafe { PowerSetRequest(request, PowerRequestDisplayRequired) } {
+                    tracing::warn!("couldn't keep the screens on: {e}");
+                }
+                *held = Some(request.0 as isize);
+            }
+            Err(e) => tracing::warn!("couldn't keep the screens on: {e}"),
+        }
+    } else if !on && let Some(raw) = held.take() {
+        let request = windows::Win32::Foundation::HANDLE(raw as *mut std::ffi::c_void);
+        // SAFETY: the request made above, closed once.
+        unsafe {
+            let _ = PowerClearRequest(request, PowerRequestDisplayRequired);
+            let _ = windows::Win32::Foundation::CloseHandle(request);
+        }
+    }
 }
 
 /// A tiny pointer nudge counts as input and turns displays back on.

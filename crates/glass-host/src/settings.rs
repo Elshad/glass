@@ -38,6 +38,9 @@ pub struct Settings {
     /// Stay awake with the lid closed while on power, so a closed MacBook can still be
     /// unlocked and used from a viewer (see `lid`).
     pub lid_awake: bool,
+    /// Hold the screens on for as long as the host runs. Off (the default): they sleep as
+    /// the user set, and are held on only while someone views (see `screens`).
+    pub keep_screens_on: bool,
     /// Let an agent on the owner's own tools (`glass mcp`) run shell commands here
     /// (`run_command`), not just use the screen.
     pub agent_shell: bool,
@@ -244,6 +247,7 @@ pub const KEYS: &[(&str, &str)] = &[
             "on/off: stay awake with the lid closed while on power (laptops; on a Mac, asks for your password once)"
         },
     ),
+    ("keep-screens-on", "on/off: keep the screens on while Glass runs (off: they sleep as usual, and stay on only while someone's viewing)"),
     ("agent-shell", "on/off: your own agents (glass mcp) may run shell commands here, not just use the screen"),
     ("agents", "on/off: AI agents on other devices may ask to use this computer (glass agents)"),
     ("forward-ports", "comma-separated ports owner devices may open, e.g. 3000,8888"),
@@ -366,6 +370,7 @@ impl Settings {
             "plain-wallpaper" => show_bool(self.plain_wallpaper),
             "hevc" => show_bool(self.hevc),
             "lid-awake" => show_bool(self.lid_awake),
+            "keep-screens-on" => show_bool(self.keep_screens_on),
             "agent-shell" => show_bool(self.agent_shell),
             // Kept with the agents' grants, not here.
             "agents" => show_bool(crate::grants::load().enabled),
@@ -441,6 +446,7 @@ impl Settings {
                 }
                 self.lid_awake = on;
             }
+            "keep-screens-on" => self.keep_screens_on = on_off(value)?,
             "agent-shell" => {
                 let on = on_off(value)?;
                 if on {
