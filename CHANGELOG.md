@@ -2,7 +2,9 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
-## Unreleased
+## 0.23.0
+
+December 12, 2026
 
 ### Letting people in
 
@@ -16,6 +18,7 @@ What changed in each release of Glass. `glass update` (or the Glass app) install
 ### Windows
 
 - **Closing Remote Desktop no longer strands Glass.** When Glass runs in a Remote Desktop session and that window closes (or its VPN drops), the session lost its screen: no picture, no pointer, no input. With the Glass service installed (`glass service install`), Glass now moves the session back to the computer's own screen, locked, as `tscon` would; without it, viewers are told what happened and how to fix it.
+- **HDR displays look right.** On a Windows PC with HDR on, the picture was washed out or blank. Glass now maps it to ordinary colours at the brightness you set for SDR content in Windows.
 
 ### Security
 
