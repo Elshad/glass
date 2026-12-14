@@ -13,7 +13,7 @@ bytes = "1.12.1"
 clap = { version = "4.6.7", features = ["derive", "env"] }
 cliclack = "0.5.6"
 console = "0.16.6"
-glass-proto = { version = "0.22.2", path = "../glass-proto" }
+glass-proto = { version = "0.23.0", path = "../glass-proto" }
 openh264 = "0.9"
 # Vendored libopus (BSD), built by cmake and linked statically: no system library needed.
 opus = "0.4"
@@ -49,15 +49,17 @@ gpui-kit = "0.8"
 # The native viewer's sound output.
 cpal = "0.18"
 # The native viewer on Windows: decoded frames as images GPUI draws.
-image = { version = "0.25", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # The native viewer's terminal: the screen a shell's output draws.
 vt100 = "0.16"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# The computer's camera, for its owner to see (camera.rs).
+objc2-av-foundation = "0.3.2"
 block2 = "0.6.2"
 dispatch2 = "0.3.1"
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard", "NSApplication", "NSResponder", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSMenu", "NSMenuItem", "NSImage", "NSColor", "NSGraphics", "NSCell", "NSActionCell", "NSButtonCell", "NSAccessibilityProtocols", "NSUserInterfaceItemIdentification", "NSAppearance", "NSRunningApplication", "NSWorkspace", "NSWindow", "NSScreen", "NSBezierPath", "NSBitmapImageRep", "NSImageRep", "NSCursor", "NSGraphicsContext", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard", "NSPasteboardItem", "NSApplication", "NSResponder", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSMenu", "NSMenuItem", "NSImage", "NSColor", "NSGraphics", "NSCell", "NSActionCell", "NSButtonCell", "NSAccessibilityProtocols", "NSUserInterfaceItemIdentification", "NSAppearance", "NSRunningApplication", "NSWorkspace", "NSWindow", "NSScreen", "NSBezierPath", "NSBitmapImageRep", "NSImageRep", "NSCursor", "NSGraphicsContext", "objc2-core-foundation", "objc2-core-graphics"] }
 objc2-core-audio = { version = "0.3.2", default-features = false, features = ["std", "AudioHardware", "AudioHardwareDeprecated", "objc2-core-audio-types"] }
 objc2-core-audio-types = "0.3.2"
 objc2-core-foundation = "0.3.2"
@@ -93,9 +95,11 @@ windows = { version = "0.62.2", features = [
     "Storage_Streams",
     "UI_Notifications",
     "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_Display",
     "Win32_Devices_FunctionDiscovery",
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D_Fxc",
     "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Dxgi",
@@ -124,6 +128,7 @@ windows = { version = "0.62.2", features = [
     "Win32_System_Registry",
     "Win32_System_RemoteDesktop",
     "Win32_System_Services",
+    "Win32_System_Shutdown",
     "Win32_System_StationsAndDesktops",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",

@@ -98,6 +98,11 @@ pub enum ClientMsg {
     AnnotateClear,
     /// Start or stop sending this viewer's microphone (KIND_MIC datagrams).
     Mic { on: bool },
+    /// Talk with the person at the computer: the viewer's voice (its mic datagrams) on the
+    /// speakers, the computer's microphone in its sound. Owner only.
+    Voice { on: bool },
+    /// Start or stop seeing the computer's camera (`ServerMsg::Camera` pictures). Owner only.
+    Camera { on: bool },
     /// Install the Mac's microphone driver (BlackHole): its installer opens on the Mac's
     /// screen. Owner only.
     MicInstall,
@@ -110,6 +115,8 @@ pub enum ClientMsg {
     },
     /// A shell on the host. Owner only.
     Term(crate::terminal::ClientTerm),
+    /// A TCP tunnel to a port the host can reach. Owner only.
+    Tunnel(crate::tunnel::ClientTunnel),
     /// Chats with coding agents on the host (Claude Code). Owner only.
     Chats(crate::chats::ClientChat),
     /// Start or stop recording this session's video on the host. Owner only.
@@ -123,6 +130,14 @@ pub enum ClientMsg {
     SelectDisplay { id: u32 },
     /// Stream every display side by side.
     ShowAll,
+    /// Files the viewer pasted, sent before this as file streams with `clip: batch`: once
+    /// `count` have arrived they go on the clipboard (and with `paste`, are pasted).
+    ClipboardFiles {
+        batch: String,
+        count: u32,
+        #[serde(default)]
+        paste: bool,
+    },
     /// Client clipboard text (and rich text); with `paste`, the host also presses Cmd+V
     /// after setting it. One with an image comes as a `STREAM_CLIPBOARD` stream instead.
     Clipboard {
@@ -132,6 +147,8 @@ pub enum ClientMsg {
         #[serde(default)]
         paste: bool,
     },
+    /// Send the files on the host's clipboard (as downloads; folders zipped).
+    DownloadClipboardFiles,
     /// Send the host clipboard's image (a `STREAM_CLIPBOARD` stream back, with this `id`).
     ClipboardImage {
         #[serde(default)]
@@ -183,7 +200,19 @@ pub enum ClientMsg {
         req: Option<u32>,
     },
     /// Send this file (as a file stream, like picked files).
-    FilesFetch { path: String },
+    FilesFetch {
+        path: String,
+        /// Carry on from here (a download cut off by a lost connection).
+        #[serde(default)]
+        offset: u64,
+    },
+    /// How much of an upload cut off by a lost connection arrived (`FileHeader::resume`).
+    UploadStatus {
+        key: String,
+        name: String,
+        #[serde(default)]
+        dir: Option<String>,
+    },
     FilesMkdir { path: String, name: String },
     FilesRename { path: String, name: String },
     /// Move to the Trash.
@@ -307,6 +336,11 @@ pub enum ServerMsg {
     Annotate { sender: u64, stroke: serde_json::Value },
     AnnotateClear { sender: u64 },
     Term(crate::terminal::ServerTerm),
+    Tunnel(crate::tunnel::ServerTunnel),
+    /// A picture from the computer's camera (base64 JPEG).
+    Camera { jpeg: String },
+    /// How much of upload `key` is here: send the rest from there.
+    UploadStatus { key: String, have: u64 },
     Chats(crate::chats::ServerChat),
     /// The video codec changed; a keyframe in the new codec follows.
     Codec { codec: &'static str },
@@ -342,6 +376,9 @@ pub enum ServerMsg {
     },
     /// The host clipboard changed: its text, rich text (HTML) if any, and whether it holds
     /// an image (fetched on demand with `clipboardImage`: it can be large).
+    /// Files were copied on the host (their names): the viewer can ask for them
+    /// (`DownloadClipboardFiles`).
+    ClipboardFiles { names: Vec<String> },
     Clipboard {
         text: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -437,10 +474,18 @@ pub struct Features {
     pub support: bool,
     /// The viewer may draw the pointer itself (`localCursor`).
     pub cursor: bool,
+    /// TCP tunnels (`tunnel`): owners, wherever the terminal is allowed.
+    pub tunnels: bool,
+    /// Transfers cut off by a lost connection carry on (`FileHeader::resume`, `offset`).
+    pub resume: bool,
+    /// Talking with the person at the computer (`voice`): owners, where it's supported.
+    pub voice: bool,
+    /// Seeing the computer's camera (`camera`): owners, where it's supported.
+    pub camera: bool,
 }
 
 /// Header that follows the `STREAM_FILE` tag in either direction.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct FileHeader {
     pub name: String,
     pub size: u64,
@@ -452,6 +497,25 @@ pub struct FileHeader {
     /// complete when the stream ends with the zip's end record.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub streamed: bool,
+    /// client -> host: one of the files pasted together as `batch` (`ClipboardFiles`),
+    /// kept apart from Downloads until it goes on the clipboard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<String>,
+    /// client -> host: this upload's own key, so one cut off can carry on where it stopped
+    /// (`UploadStatus` says how much arrived). The bytes start at `offset`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<String>,
+    /// Where these bytes start in the file (a transfer carrying on).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub offset: u64,
+    /// host -> client: the file browser's path it came from (`FilesFetch`), to ask for the
+    /// rest by if it's cut off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fetch: Option<String>,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 pub async fn read_json<T: for<'de> Deserialize<'de>>(stream: &mut RecvStream) -> Result<Option<T>> {

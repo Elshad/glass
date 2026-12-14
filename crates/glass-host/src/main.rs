@@ -12,6 +12,7 @@ mod acl;
 mod approval;
 mod chats;
 mod browse;
+mod camera;
 mod clips;
 mod codec;
 mod connlog;
@@ -70,6 +71,7 @@ mod remote;
 mod resolution;
 mod retransmit;
 mod rtp;
+mod screens;
 mod server;
 mod setup;
 mod soft_encode;
@@ -79,8 +81,11 @@ mod tailscale;
 mod testmode;
 mod text_focus;
 mod thumbs;
+mod unattended;
+mod tunnel;
 mod update;
 mod viewers;
+mod voice;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod viewer;
 mod zipdir;
@@ -342,6 +347,27 @@ enum Command {
         #[arg(long, default_value_t = 6)]
         seconds: u64,
     },
+    /// Forward a port here to one on another computer running Glass (you must be its owner),
+    /// on the tailnet or from anywhere: `glass tunnel studio 5432`, `glass tunnel pc --rdp`.
+    Tunnel {
+        /// The computer: a tailnet name, an address, or a Glass link.
+        computer: String,
+        /// The port there (3389 with --rdp).
+        port: Option<u16>,
+        /// The port here (default: a free one).
+        #[arg(long, default_value_t = 0)]
+        local: u16,
+        /// Reach this address from that computer instead of the computer itself (a printer,
+        /// another machine on its network).
+        #[arg(long)]
+        to: Option<String>,
+        /// Remote Desktop: port 3389, and open this computer's Remote Desktop client at it.
+        #[arg(long)]
+        rdp: bool,
+        /// That computer's access token (`glass token` there), if this device isn't on its tailnet.
+        #[arg(long)]
+        token: Option<String>,
+    },
     /// Connect to a computer the way the app's viewer does, without a window, and report
     /// what arrived (frames decoded, delay). For testing the native viewer.
     #[command(hide = true)]
@@ -436,7 +462,12 @@ enum Command {
         json: bool,
     },
     /// Let a waiting connection in (the oldest, without an id).
-    Allow { id: Option<u64> },
+    Allow {
+        id: Option<u64>,
+        /// To watch only: no input, clipboard or files.
+        #[arg(long)]
+        view_only: bool,
+    },
     /// Turn a waiting connection away (the oldest, without an id).
     Deny { id: Option<u64> },
     /// Send a message to everyone viewing.
@@ -726,8 +757,8 @@ fn config_cli(key: Option<&str>, value: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// `glass allow|deny [id]`.
-fn decide_cli(id: Option<u64>, allow: bool) -> Result<()> {
+/// `glass allow [--view-only]|deny [id]`.
+fn decide_cli(id: Option<u64>, allow: bool, view_only: bool) -> Result<()> {
     let id = match id {
         Some(id) => id,
         None => {
@@ -737,9 +768,9 @@ fn decide_cli(id: Option<u64>, allow: bool) -> Result<()> {
                 .ok_or_else(|| anyhow::anyhow!("nobody is waiting to connect"))?
         }
     };
-    let reply = ipc::call(&ipc::Request::Decide { id, allow })?;
+    let reply = ipc::call(&ipc::Request::Decide { id, allow, view_only })?;
     anyhow::ensure!(reply["ok"] == true, "no waiting connection {id}");
-    println!("{}", if allow { "Allowed." } else { "Denied." });
+    println!("{}", if !allow { "Denied." } else if view_only { "Allowed to watch only." } else { "Allowed." });
     Ok(())
 }
 
@@ -996,6 +1027,7 @@ fn main() -> Result<()> {
             Some(platform::service::SERVICE_ARG) => return platform::service::run_service(),
             Some(platform::firewall::APPLY_ARG) => std::process::exit(if platform::firewall::apply_from_arg(&argv[2..]) { 0 } else { 1 }),
             Some(platform::secure::HELPER_ARG) => return platform::secure::run_helper(),
+            Some(platform::rdp::LOCK_ARG) => return platform::rdp::run_lock(),
             Some(platform::micdriver::ARG) => return platform::micdriver::cli(&argv[2..]),
             _ => {}
         }
@@ -1216,8 +1248,8 @@ async fn async_main(args: Args) -> Result<()> {
             }
             Ok(())
         }
-        Some(Command::Allow { id }) => decide_cli(*id, true),
-        Some(Command::Deny { id }) => decide_cli(*id, false),
+        Some(Command::Allow { id, view_only }) => decide_cli(*id, true, *view_only),
+        Some(Command::Deny { id }) => decide_cli(*id, false, false),
         #[cfg(any(target_os = "macos", windows))]
         Some(Command::Mic { action }) => {
             match action.as_str() {
@@ -1376,6 +1408,10 @@ async fn async_main(args: Args) -> Result<()> {
             let key = remote::HostKey::load_or_create()?;
             println!("{}/app/#r={}", remote::base().trim_end_matches('/'), key.public());
             Ok(())
+        }
+        Some(Command::Tunnel { computer, port, local, to, rdp, token }) => {
+            let port = port.or(rdp.then_some(3389)).context("which port there? e.g. glass tunnel studio 5432")?;
+            viewer::tunnel::run(computer, token.clone(), port, *local, to.clone(), *rdp).await
         }
         Some(Command::ViewerProbe { target, seconds, token, input, save, sharp, click, keys, controls }) => viewer::probe(target, token.clone(), *seconds, *input, save.clone(), *sharp, *click, keys.clone().map(|k| k.replace("\\n", "\n").replace("\\t", "\t")), controls.clone()).await,
         #[cfg(any(target_os = "macos", windows))]
@@ -1616,9 +1652,10 @@ async fn run_host(args: Args) -> Result<()> {
             None,
         )
     } else {
-        // Keep displays (and the system) awake for as long as the host runs.
+        // Keep the computer reachable while the host runs; screens stay on only while viewed.
         let awake = platform::keep_awake();
         lid::watch();
+        screens::watch();
         if cfg!(windows) && !gamepad::supported() {
             info!("game controllers: off until ViGEmBus is installed ({})", gamepad::VIGEM_DOWNLOAD);
         }

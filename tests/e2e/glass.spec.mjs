@@ -2,6 +2,8 @@
 // The host streams a test pattern on two fake 640×360 displays and records input.
 
 import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { BINARY, Host, expectVideo, hudText, pickMenuItem, stats, touch, test, expect, toolbarClick } from './harness.mjs';
 
 /** One host per test, stopped afterwards. */
@@ -609,6 +611,38 @@ test.describe('clipboard and files', () => {
     await expect.poll(() => host.get('/test/clipboard/rich')).toEqual({ text: 'plain', html: '<i>plain</i>', image: null });
   });
 
+  it('pastes files copied on this device as files on the host', async ({ page, host }) => {
+    await open(page, host);
+    await host.clearInput();
+    await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.setData('text/plain', 'notes.txt');
+      data.items.add(new File(['first file'], 'notes.txt', { type: 'text/plain' }));
+      data.items.add(new File(['second file'], 'todo.md', { type: 'text/markdown' }));
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await expect.poll(() => host.get('/test/clipboard/files'), { timeout: 10_000 }).toEqual([
+      { name: 'notes.txt', text: 'first file' },
+      { name: 'todo.md', text: 'second file' },
+    ]);
+    await expect.poll(async () => (await host.input()).pastes).toBe(1);
+    // Not saved to Downloads as well.
+    expect((await host.get('/test/downloads')).files).toEqual([]);
+  });
+
+  it('offers files copied on the host as downloads', async ({ page, host }) => {
+    await open(page, host);
+    const file = join(host.dir, 'copied report.txt');
+    writeFileSync(file, 'from the computer');
+    await fetch(`${host.base}/test/clipboard/files`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify([file]) });
+    const toast = page.locator('.toast', { hasText: 'copied report.txt copied on' });
+    await expect(toast).toBeVisible({ timeout: 10_000 });
+    await toast.locator('.action', { hasText: 'Download' }).click();
+    // The finished transfer's toast has the Save action.
+    const saved = page.locator('.toast', { hasText: 'copied report.txt', has: page.locator('button', { hasText: 'Save' }) });
+    await expect(saved).toBeVisible({ timeout: 10_000 });
+  });
+
   it('copies rich text and an image from the host with ⌘C', async ({ page, host }) => {
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: host.base });
     await open(page, host);
@@ -661,6 +695,23 @@ test.describe('clipboard and files', () => {
     await host.post('/test/clipboard', 'echo');
     await expect.poll(() => host.clientLog('mac clipboard changed').length).toBeGreaterThan(0);
     expect(await page.evaluate(async () => [...(await navigator.clipboard.read())[0].types].sort())).toEqual(['text/html', 'text/plain']);
+  });
+
+  it('carries on an upload cut off by a lost connection', async ({ page, host }) => {
+    await open(page, host);
+    const body = Buffer.from(Array.from({ length: 4 * 1024 * 1024 }, (_, i) => i % 251));
+    await host.post('/test/slow-files?ms=40');
+    await page.locator('#file-input').setInputFiles([{ name: 'cut.bin', mimeType: 'application/octet-stream', buffer: body }]);
+    const names = async () => (await host.get('/test/downloads')).files.map((f) => f.name);
+    await expect.poll(names).toEqual([expect.stringMatching(/^cut\.bin\.[0-9a-f]+\.glass-partial$/)]);
+    await page.waitForTimeout(300);
+    host.cli('kick');
+    await expect(page.locator('.toast', { hasText: 'paused until the connection is back' })).toBeVisible();
+    await host.post('/test/slow-files?ms=0');
+    await expect.poll(names, { timeout: 20_000 }).toEqual(['cut.bin']);
+    expect(readFileSync(join(host.dir, 'downloads', 'cut.bin')).equals(body)).toBe(true);
+    // Carried on, rather than starting over.
+    expect(readFileSync(join(host.dir, 'logs', 'host.log'), 'utf8')).toMatch(/resuming .*cut\.bin at \d+ bytes/);
   });
 
   it('uploads files to the host', async ({ page, host }) => {

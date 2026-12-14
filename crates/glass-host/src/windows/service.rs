@@ -510,9 +510,33 @@ fn keep_helper_alive(stop: HANDLE, wake: HANDLE, sas: HANDLE) {
     let mut signin: Option<HANDLE> = None;
     let mut signin_session = 0xFFFF_FFFFu32;
     let mut signin_respawn = super::convert::Respawn::default();
+    // The Remote Desktop session last moved to the console (tried once while it stays put).
+    let mut moved: Option<u32> = None;
+    let exe = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
     loop {
         // SAFETY: plain query.
         let session = unsafe { WTSGetActiveConsoleSessionId() };
+        // A Remote Desktop session with Glass in it lost its client while nobody is signed in
+        // at the console: move it there (and lock it), so Glass has a screen again.
+        let stranded = match &exe {
+            Some(exe) if session != 0xFFFF_FFFF && session != 0 && !signed_in(session) => super::rdp::stranded_session(exe),
+            _ => None,
+        };
+        if stranded.is_none() {
+            moved = None;
+        }
+        if let Some(s) = stranded
+            && moved != Some(s)
+        {
+            moved = Some(s);
+            if super::rdp::move_to_console(s, session).is_ok() {
+                if let Ok(h) = spawn_in_session(s, super::rdp::LOCK_ARG, &[], None) {
+                    // SAFETY: we don't wait on it.
+                    unsafe { let _ = CloseHandle(h); }
+                }
+                continue; // the console session is now `s`
+            }
+        }
         // Reap a helper that exited.
         if let Some(h) = child
             && !super::process_alive_handle(h)

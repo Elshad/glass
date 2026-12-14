@@ -57,6 +57,33 @@ pub fn set_text(text: &str) {
     copy(text.as_bytes(), "text/plain;charset=utf-8");
 }
 
+/// Files, as a file manager copies them: GNOME's Files reads its own list, others the
+/// standard URI list.
+pub fn set_files(paths: &[std::path::PathBuf]) -> bool {
+    let uris: Vec<String> = paths.iter().map(|p| file_uri(p)).collect();
+    let gnome = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_lowercase().contains("gnome"));
+    if gnome {
+        copy(format!("copy\n{}", uris.join("\n")).as_bytes(), "x-special/gnome-copied-files");
+    } else {
+        copy(format!("{}\r\n", uris.join("\r\n")).as_bytes(), "text/uri-list");
+    }
+    *LAST.lock().unwrap() = current().map(|(k, _)| k);
+    true
+}
+
+/// A file:// URI, its path percent-encoded.
+fn file_uri(path: &std::path::Path) -> String {
+    let mut out = String::from("file://");
+    for b in path.to_string_lossy().bytes() {
+        if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 /// An image if there is one (as given), else the text.
 pub fn set(c: &Clip) {
     match &c.image {
@@ -156,5 +183,9 @@ impl crate::media::Clipboard for SystemClipboard {
 
     fn image_png(&self) -> Option<Vec<u8>> {
         image_png()
+    }
+
+    fn set_files(&self, paths: &[std::path::PathBuf]) -> bool {
+        set_files(paths)
     }
 }

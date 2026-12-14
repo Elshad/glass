@@ -393,13 +393,15 @@ async fn disconnect(peer: Peer, headers: HeaderMap, Json(r): Json<DisconnectReq>
 struct DecideReq {
     id: u64,
     allow: bool,
+    #[serde(default)]
+    view_only: bool,
 }
 
 async fn decide(peer: Peer, headers: HeaderMap, Json(r): Json<DecideReq>) -> Response<Body> {
     if let Err(resp) = owner(&peer, &headers).await {
         return resp;
     }
-    Json(json!({ "ok": crate::approval::decide(r.id, r.allow) })).into_response()
+    Json(json!({ "ok": crate::approval::decide_as(r.id, r.allow, r.view_only) })).into_response()
 }
 
 /// A QR code as a small SVG (one path, a module per unit), for the console.

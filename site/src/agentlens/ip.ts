@@ -72,3 +72,57 @@ export function inNets(ip: string, nets: readonly Net[]): boolean {
   }
   return false;
 }
+
+/** Canonical "v|base/prefix" for a network: the host bits cleared, so 203.0.113.9/24 and 203.0.113.0/24 match. */
+function netKey(v: 4 | 6, n: bigint, prefix: number): string {
+  const bits = BigInt(v === 4 ? 32 : 128);
+  const shift = bits - BigInt(prefix);
+  return `${v}|${((n >> shift) << shift).toString(16)}/${prefix}`;
+}
+
+async function hashNet(host: string, key: string): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`al-ignore|${host}|${key}`)));
+  return [...d.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Ignored networks as the collector gets them. The collector reads them from a public endpoint, so the addresses
+ * go out hashed with the site's host: whoever reads it learns prefix lengths, not the office's address at a glance.
+ * (A hash of an IPv4 address can be brute-forced; this keeps lists from being read off, it is not secrecy.)
+ */
+export interface IgnoreList {
+  /** hashed networks */
+  h: string[];
+  /** prefix lengths in use, per IP version */
+  p4: number[];
+  p6: number[];
+}
+
+export async function ignoreList(host: string, cidrs: readonly string[]): Promise<IgnoreList> {
+  const nets = cidrs.map(parseCidr).filter((n): n is Net => n !== null);
+  return {
+    h: await Promise.all(nets.map((n) => hashNet(host, netKey(n.v, n.base, n.prefix)))),
+    p4: [...new Set(nets.filter((n) => n.v === 4).map((n) => n.prefix))],
+    p6: [...new Set(nets.filter((n) => n.v === 6).map((n) => n.prefix))],
+  };
+}
+
+/** Is this address in one of the site's ignored networks? */
+export async function isIgnored(host: string, ip: string, list: IgnoreList | null | undefined): Promise<boolean> {
+  if (!list?.h.length) return false;
+  const p = parseIp(ip);
+  if (!p) return false;
+  const set = new Set(list.h);
+  for (const prefix of p.v === 4 ? list.p4 : list.p6) {
+    if (set.has(await hashNet(host, netKey(p.v, p.n, prefix)))) return true;
+  }
+  return false;
+}
+
+export function cleanIgnoreList(x: unknown): IgnoreList | null {
+  if (!x || typeof x !== "object") return null;
+  const o = x as Record<string, unknown>;
+  const ints = (a: unknown, max: number) => (Array.isArray(a) ? a.filter((n): n is number => Number.isInteger(n) && n >= 0 && n <= max).slice(0, 20) : []);
+  const h = Array.isArray(o.h) ? o.h.filter((s): s is string => typeof s === "string" && /^[0-9a-f]{24}$/.test(s)).slice(0, 50) : [];
+  return h.length ? { h, p4: ints(o.p4, 32), p6: ints(o.p6, 128) } : null;
+}

@@ -65,9 +65,14 @@ pub fn kick(id: Option<u64>) -> Result<String> {
 }
 
 pub fn decide(id: u64, allow: bool) -> Result<String> {
-    let reply = ipc::call(&ipc::Request::Decide { id, allow })?;
+    decide_as(id, allow, false)
+}
+
+/// Lets in to watch only (`view_only`), to control, or not at all.
+pub fn decide_as(id: u64, allow: bool, view_only: bool) -> Result<String> {
+    let reply = ipc::call(&ipc::Request::Decide { id, allow, view_only })?;
     anyhow::ensure!(reply["ok"] == true, "that request has already gone");
-    Ok(if allow { "Let in." } else { "Turned away." }.into())
+    Ok(if !allow { "Turned away." } else if view_only { "Let in to watch." } else { "Let in." }.into())
 }
 
 pub fn chat(text: &str) -> Result<String> {

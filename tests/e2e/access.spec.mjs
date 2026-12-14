@@ -120,6 +120,19 @@ test.describe('asking first', () => {
     const log = JSON.parse(host.cli('log', '--json')).connections;
     expect(log.some((e) => e.how === 'refused' && e.detail === 'not allowed')).toBe(true);
   });
+  it('let in to watch only: the picture, but no input, clipboard or files', async ({ browser, host }) => {
+    const made = await makeLink(host, '--ask');
+    const guest = await (await browser.newContext()).newPage();
+    await guest.goto(made.url);
+    await expect.poll(async () => (await host.get('/test/approvals')).pending.length).toBe(1);
+    expect(host.cli('allow', '--view-only')).toContain('watch only');
+    await expectVideo(guest);
+    await host.clearInput();
+    await guest.locator('#screens canvas').first().click();
+    await guest.keyboard.press('a');
+    await guest.waitForTimeout(1000);
+    expect((await host.input()).events).toEqual([]);
+  });
   it('a guest told no loses its pass, and is told to ask for a new link', async ({ browser, host }) => {
     const made = await makeLink(host, '--ask');
     const guest = await (await browser.newContext()).newPage();

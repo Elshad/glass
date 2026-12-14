@@ -6,6 +6,7 @@
 //! on screen; what's in front of it shows). Coordinates are physical pixels: the process
 //! is per-monitor DPI aware.
 
+mod hdr;
 mod mf;
 mod top_windows;
 
@@ -25,11 +26,11 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device,
     ID3D11DeviceContext, ID3D11Texture2D,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO,
-    DXGI_OUTDUPL_MOVE_RECT, DXGI_OUTDUPL_POINTER_SHAPE_INFO, DXGI_OUTPUT_DESC, IDXGIAdapter1, IDXGIFactory1, IDXGIOutput1,
+    DXGI_OUTDUPL_MOVE_RECT, DXGI_OUTDUPL_POINTER_SHAPE_INFO, DXGI_OUTPUT_DESC, IDXGIAdapter1, IDXGIFactory1, IDXGIOutput1, IDXGIOutput5,
     IDXGIOutputDuplication, IDXGIResource,
 };
 use windows::core::{BOOL, Interface};
@@ -286,6 +287,8 @@ struct Duplicator {
     _device: ID3D11Device,
     context: ID3D11DeviceContext,
     dup: IDXGIOutputDuplication,
+    /// An HDR display's desktop (scRGB) turned into SDR.
+    hdr: Option<hdr::ToneMap>,
     staging: Option<ID3D11Texture2D>,
     /// The desktop image's size as scanned out (on its side for a portrait display).
     width: usize,
@@ -335,13 +338,27 @@ impl Duplicator {
             )
             .context("D3D11CreateDevice")?;
             let (device, context) = (device.context("no device")?, context.context("no context")?);
-            let dup = output.DuplicateOutput(&device).context("DuplicateOutput")?;
+            // Asking for FP16 too gets an HDR display's desktop as it is (scRGB), to turn
+            // into SDR here; without, Windows' own conversion looks washed out.
+            let dup = match output.cast::<IDXGIOutput5>() {
+                Ok(output5) => output5
+                    .DuplicateOutput1(&device, 0, &[DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT])
+                    .or_else(|_| output.DuplicateOutput(&device)),
+                Err(_) => output.DuplicateOutput(&device),
+            }
+            .context("DuplicateOutput")?;
             let desc = dup.GetDesc();
+            let hdr = if desc.ModeDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT {
+                Some(hdr::ToneMap::new(&device, &context, device_name)?)
+            } else {
+                None
+            };
             Ok(Self {
                 display,
                 _device: device,
                 context,
                 dup,
+                hdr,
                 staging: None,
                 width: desc.ModeDesc.Width as usize,
                 height: desc.ModeDesc.Height as usize,
@@ -439,7 +456,13 @@ impl Duplicator {
         if info.LastPresentTime != 0
             && let Some(resource) = resource
         {
-            let texture: ID3D11Texture2D = resource.cast()?;
+            let mut texture: ID3D11Texture2D = resource.cast()?;
+            if let Some(hdr) = &mut self.hdr {
+                texture = hdr.run(&texture).map_err(|e| {
+                    warn!("display {}: HDR: {e:#}", self.display);
+                    windows::core::Error::from(windows::Win32::Foundation::E_FAIL)
+                })?;
+            }
             let mut desc = D3D11_TEXTURE2D_DESC::default();
             // SAFETY: desc is a plain out-parameter.
             unsafe { texture.GetDesc(&mut desc) };
@@ -676,6 +699,7 @@ impl Video {
             if idle {
                 info!("capture stopped: nobody is viewing or recording");
             } else {
+                super::wake_displays();
                 info!("capture started again");
             }
         }
@@ -975,6 +999,7 @@ fn encode_loop(
 ) {
     let mut encoder: Option<VideoEncoder> = None;
     let mut applied_bitrate = 0;
+    let mut logged_fps = 0; // the frame rate last logged (it changes with Sharp text)
     let mut last: Option<(Frame, Captured)> = None;
     // The latest picture hasn't been encoded yet (it came sooner than the frame rate allows).
     let mut unsent = false;
@@ -1159,19 +1184,25 @@ fn encode_loop(
         }
         let enc = encoder.as_mut().unwrap();
         let target = monitor.bitrate.load(Ordering::Relaxed);
-        if target != applied_bitrate {
-            enc.set_bitrate(target);
-            applied_bitrate = target;
+        // Sharp text: fewer, finer frames (rate::paced), without a new encoder (a keyframe).
+        let sharp = crate::sharp::active();
+        let (fps_now, asked) = crate::rate::paced(target, enc.fps(), sharp);
+        if fps_now != logged_fps {
+            logged_fps = fps_now;
+            info!("encoding at up to {fps_now} fps{}", if sharp { " (sharp text: fewer, finer frames)" } else { "" });
+        }
+        if asked != applied_bitrate {
+            enc.set_bitrate(asked);
+            applied_bitrate = asked;
         }
         let changed = unsent;
         let capture_us = if changed { *captured_us } else { now_us() };
         unsent = false;
         // Re-encoding the picture already sent, only to sharpen it.
         let refining = !changed && !force;
-        let fps_now = enc.fps();
         // A little early is on time: a 60 Hz display's frames shouldn't wait for a 60 fps
         // encoder because of jitter.
-        next_due = Instant::now() + Duration::from_secs_f64(0.9 / enc.fps() as f64);
+        next_due = Instant::now() + Duration::from_secs_f64(0.9 / fps_now as f64);
         match enc.encode(frame, force) {
             Ok(Some((data, keyframe))) => {
                 // Encoding takes a while. If this stream moved on meanwhile, this frame could
@@ -1188,7 +1219,7 @@ fn encode_loop(
                 if refining && !keyframe {
                     refine.sent(data.len(), Instant::now(), fps_now);
                 } else {
-                    refine.restart(Instant::now(), applied_bitrate, fps_now);
+                    refine.restart(Instant::now(), target, fps_now);
                 }
                 let _ = frames.send(Arc::new(EncodedFrame {
                     stream: slot as u8,
@@ -1341,8 +1372,10 @@ impl VideoSource for Video {
     fn suspend(&self) {
         self.held.store(false, Ordering::SeqCst);
         self.sync_idle();
+        crate::screens::viewing(false);
     }
     fn resume(&self) {
+        crate::screens::viewing(true);
         self.held.store(true, Ordering::SeqCst);
         self.sync_idle();
     }

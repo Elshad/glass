@@ -20,6 +20,8 @@ pub struct Packetizer {
     pending: Vec<i16>,
     pending_us: u64,
     seq: u32,
+    /// When samples last came in (from ScreenCaptureKit, or silence standing in for it).
+    last: Option<std::time::Instant>,
 }
 
 impl Packetizer {
@@ -30,6 +32,7 @@ impl Packetizer {
             pending: Vec::new(),
             pending_us: 0,
             seq: 0,
+            last: None,
         }
     }
 
@@ -38,6 +41,26 @@ impl Packetizer {
             return;
         };
         let (samples, channels) = pcm;
+        self.push_pcm(samples, channels, cmtime_us(unsafe { sample.presentation_time_stamp() }));
+    }
+
+    /// In a call, while ScreenCaptureKit sends no sound (if it sends nothing while the
+    /// computer is quiet), silence stands in for it, so the microphone mixed into it still
+    /// goes out.
+    pub fn fill_silence(&mut self) {
+        let Some(last) = self.last else { return };
+        let gap = last.elapsed();
+        if gap < std::time::Duration::from_millis(40) {
+            return;
+        }
+        let gap = gap.min(std::time::Duration::from_millis(100));
+        let frames = (gap.as_micros() as u64 * AUDIO_SAMPLE_RATE as u64 / 1_000_000) as usize;
+        let us = super::clock::now_us().saturating_sub(gap.as_micros() as u64);
+        self.push_pcm(vec![0; frames * self.channels], self.channels, us);
+    }
+
+    fn push_pcm(&mut self, samples: Vec<i16>, channels: usize, us: u64) {
+        self.last = Some(std::time::Instant::now());
         if self.seq == 0 && self.pending.is_empty() {
             tracing::info!(
                 "audio: first buffer ({} frames, {channels} ch)",
@@ -49,7 +72,7 @@ impl Packetizer {
             self.channels = channels;
         }
         if self.pending.is_empty() {
-            self.pending_us = cmtime_us(unsafe { sample.presentation_time_stamp() });
+            self.pending_us = us;
         }
         self.pending.extend_from_slice(&samples);
 
@@ -58,6 +81,14 @@ impl Packetizer {
         let mut offset = 0;
         while self.pending.len() - offset >= per_packet {
             let chunk = &self.pending[offset..offset + per_packet];
+            // In a call, this computer's microphone goes out with its sound.
+            let mixed;
+            let chunk = if crate::voice::active() {
+                mixed = { let mut c = chunk.to_vec(); crate::voice::mix(&mut c, channels); c };
+                &mixed[..]
+            } else {
+                chunk
+            };
             let packet = audio_packet(self.seq, self.pending_us, channels as u8, chunk);
             // No receivers (nobody listening) is fine.
             let _ = self.packets.send(Arc::new(packet));

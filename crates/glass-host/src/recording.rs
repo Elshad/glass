@@ -1,7 +1,7 @@
 //! Session recording: the encoded video, exactly as sent, saved to an MP4 on the host.
 //!
-//! Only stream 0 is recorded (the main display, or the first one when showing them all):
-//! one display per file keeps the files playable everywhere. Nothing is re-encoded: H.264
+//! Every streamed display is recorded, each to its own file ("… display 2.mp4" beside the
+//! main one), which keeps the files playable everywhere. Nothing is re-encoded: H.264
 //! access units are rewritten from Annex B to length-prefixed samples and put in a plain
 //! (not fragmented) MP4. Samples go straight to disk in one `mdat`; the index (`moov`) is
 //! written when the recording ends, so a file cut short by a crash is unplayable, the
@@ -89,7 +89,7 @@ pub fn start_in(dir: &Path, who: &str, stopped: impl FnOnce(PathBuf, String) + S
     let state = Arc::new(Mutex::new(Some(recorder)));
     let mut frames = shared.frames.subscribe();
     let capture = crate::media::hold_capture(shared.video.clone());
-    shared.video.request_keyframe(Some(0));
+    shared.video.request_keyframe(None);
     let thread_state = state.clone();
     let (thread_made, first) = (made.clone(), path.clone());
     std::thread::Builder::new()
@@ -131,12 +131,21 @@ struct Recorder {
     dir: PathBuf,
     base: String,
     first: PathBuf,
-    part: u32,
-    file: Option<Mp4Writer>,
+    /// One per streamed display, by stream index.
+    tracks: std::collections::BTreeMap<u8, Track>,
     warned_hevc: bool,
     made: Arc<Mutex<Made>>,
     /// The file records the video as sent: the pointer has to be in it for as long as this is.
     _cursor: Option<crate::cursor::Bake>,
+}
+
+/// One display's files.
+#[derive(Default)]
+struct Track {
+    part: u32,
+    file: Option<Mp4Writer>,
+    /// A keyframe was asked for to start the next file.
+    asked: bool,
 }
 
 impl Recorder {
@@ -144,14 +153,21 @@ impl Recorder {
         let base = format!("Glass {} {}", local_stamp(), sanitize(who));
         let first = crate::control::unique_path(dir, &format!("{base}.mp4"));
         let made = Arc::new(Mutex::new(Made::default()));
-        let r = Recorder { dir: dir.to_path_buf(), base, first, part: 1, file: None, warned_hevc: false, made: made.clone(), _cursor: None };
+        let r = Recorder { dir: dir.to_path_buf(), base, first, tracks: Default::default(), warned_hevc: false, made: made.clone(), _cursor: None };
         (r, made)
     }
 
-    fn frame(&mut self, frame: &EncodedFrame) -> Result<()> {
-        if frame.stream != 0 {
-            return Ok(());
+    /// "Glass … .mp4", "Glass … display 2.mp4", "Glass … part 2.mp4".
+    fn path(&self, stream: u8, part: u32) -> PathBuf {
+        if stream == 0 && part == 1 {
+            return self.first.clone();
         }
+        let display = if stream > 0 { format!(" display {}", stream + 1) } else { String::new() };
+        let part = if part > 1 { format!(" part {part}") } else { String::new() };
+        crate::control::unique_path(&self.dir, &format!("{}{display}{part}.mp4", self.base))
+    }
+
+    fn frame(&mut self, frame: &EncodedFrame) -> Result<()> {
         if frame.hevc {
             if !self.warned_hevc {
                 self.warned_hevc = true;
@@ -161,29 +177,34 @@ impl Recorder {
             return Ok(());
         }
         let au = AccessUnit::parse(&frame.data);
+        let t = self.tracks.entry(frame.stream).or_insert_with(|| Track { part: 1, ..Default::default() });
         // A new picture size: finish this file, carry on in the next part.
-        if let (Some(w), Some(sps)) = (&self.file, &au.sps)
+        if let (Some(w), Some(sps)) = (&t.file, &au.sps)
             && w.sps != *sps
         {
-            self.file.take().unwrap().finish()?;
-            self.part += 1;
+            t.file.take().unwrap().finish()?;
+            t.part += 1;
         }
-        if self.file.is_none() {
-            let (Some(sps), Some(pps)) = (au.sps.clone(), au.pps.clone()) else {
-                return Ok(()); // waiting for a keyframe with its parameter sets
-            };
-            if !frame.keyframe {
+        if t.file.is_none() {
+            let (Some(sps), Some(pps), true) = (au.sps.clone(), au.pps.clone(), frame.keyframe) else {
+                // Waiting for a keyframe with its parameter sets (a display joining mid-way
+                // asks for one).
+                if !t.asked {
+                    t.asked = true;
+                    if let Some(shared) = crate::server::shared() {
+                        shared.video.request_keyframe(Some(frame.stream));
+                    }
+                }
                 return Ok(());
-            }
-            let path = if self.part == 1 {
-                self.first.clone()
-            } else {
-                crate::control::unique_path(&self.dir, &format!("{} part {}.mp4", self.base, self.part))
             };
-            self.file = Some(Mp4Writer::create(&path, sps, pps)?);
+            let part = t.part;
+            let path = self.path(frame.stream, part);
+            let t = self.tracks.get_mut(&frame.stream).unwrap();
+            t.file = Some(Mp4Writer::create(&path, sps, pps)?);
+            t.asked = false;
             self.made.lock().unwrap().files.push(path);
         }
-        let w = self.file.as_mut().unwrap();
+        let w = self.tracks.get_mut(&frame.stream).unwrap().file.as_mut().unwrap();
         if w.waiting_for_keyframe && !frame.keyframe {
             return Ok(());
         }
@@ -192,20 +213,24 @@ impl Recorder {
     }
 
     fn need_keyframe(&mut self) {
-        if let Some(w) = &mut self.file {
-            w.waiting_for_keyframe = true;
+        for t in self.tracks.values_mut() {
+            if let Some(w) = &mut t.file {
+                w.waiting_for_keyframe = true;
+            }
         }
         if let Some(shared) = crate::server::shared() {
-            shared.video.request_keyframe(Some(0));
+            shared.video.request_keyframe(None);
         }
     }
 
-    fn finish(mut self) {
-        if let Some(w) = self.file.take() {
-            let path = w.path.clone();
-            match w.finish() {
-                Ok(()) => tracing::info!("recording saved: {}", path.display()),
-                Err(e) => tracing::warn!("recording {}: {e:#}", path.display()),
+    fn finish(self) {
+        for t in self.tracks.into_values() {
+            if let Some(w) = t.file {
+                let path = w.path.clone();
+                match w.finish() {
+                    Ok(()) => tracing::info!("recording saved: {}", path.display()),
+                    Err(e) => tracing::warn!("recording {}: {e:#}", path.display()),
+                }
             }
         }
     }
@@ -739,6 +764,24 @@ mod tests {
         assert!(made.hevc);
         assert_eq!(made.files.len(), 1);
         assert!(std::fs::metadata(&made.files[0]).unwrap().len() > 1000);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn records_each_display_to_its_own_file() {
+        let dir = std::env::temp_dir().join(format!("glass-rec-displays-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut r, made) = Recorder::new(&dir, "an owner");
+        for (n, (data, keyframe)) in frames(10).into_iter().enumerate() {
+            for stream in [0, 1] {
+                let f = EncodedFrame { stream, data: data.clone(), keyframe, capture_us: n as u64 * 33_333, hevc: false, refresh: false };
+                r.frame(&f).unwrap();
+            }
+        }
+        r.finish();
+        let names: Vec<String> = made.lock().unwrap().files.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names.len(), 2);
+        assert!(names[0].ends_with("an owner.mp4") && names[1].ends_with("an owner display 2.mp4"), "{names:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

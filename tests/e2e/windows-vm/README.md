@@ -3,7 +3,8 @@
 `basics.vm.mjs` checks the Windows host end to end: a browser viewer (Playwright) driving
 a real Windows desktop. It covers typing, copy and paste both ways (text and images),
 files and the file browser, notifications, streaming one window, recording, sound,
-one-time links, Ctrl+Alt+Del and policies. The other e2e specs use a `--test` host with a
+one-time links, Ctrl+Alt+Del and policies. `sharp.vm.mjs` checks Sharp text (fewer, finer
+frames, and lossless stills). The other e2e specs use a `--test` host with a
 fake desktop; these need the real thing, so they aren't part of the normal run or CI.
 
 ```sh

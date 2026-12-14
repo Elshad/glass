@@ -10,14 +10,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Only run what a change can affect: docs and site edits skip the host builds.
+  # Only run what a change can affect: docs and site edits skip the host builds, and code that
+  # already passed on an OS isn't built there again.
   changes:
     runs-on: ubuntu-latest
+    # actions: read finds earlier passes (artifacts) and caches.
+    permissions: { contents: read, pull-requests: read, actions: read }
     outputs:
       host: ${{ steps.f.outputs.host }}
       site: ${{ steps.f.outputs.site }}
+      key: ${{ steps.passed.outputs.key }}
+      macos: ${{ steps.passed.outputs.macos }}
+      linux: ${{ steps.passed.outputs.linux }}
+      windows: ${{ steps.passed.outputs.windows }}
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
       - uses: dorny/paths-filter@v3
         id: f
         with:
@@ -35,28 +43,65 @@ jobs:
               - 'web/**'
               - 'tests/site/**'
               - '.github/workflows/**'
+      # The key hashes everything a host build reads (git tree ids) and the toolchain. A passing
+      # build leaves an artifact named ci-pass-<os>-<key> (host.yml); artifacts can be found from
+      # any branch, so the push to main after a merge finds the ones its pull request left (same
+      # tree) and skips those builds, unless main's caches need refreshing. A lookup that fails
+      # just means building.
+      - uses: dtolnay/rust-toolchain@stable
+      - id: passed
+        continue-on-error: true
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          key=$( { git rev-parse HEAD:crates HEAD:web HEAD:native HEAD:packaging HEAD:tests/unit \
+                     HEAD:Cargo.toml HEAD:Cargo.lock HEAD:.github/workflows/host.yml
+                   rustc --version; } | git hash-object --stdin )
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          # main builds anyway when its dependencies changed: that build saves the caches PRs start from.
+          if [ "$GITHUB_REF" = refs/heads/main ] && ! git diff --quiet HEAD^ HEAD -- Cargo.lock '*Cargo.toml'; then
+            exit 0
+          fi
+          for os in macos linux windows; do
+            runner=$os-latest; [ $os = linux ] && runner=ubuntu-latest
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ci-pass-$runner-$key" \
+              --jq "[.artifacts[] | select(.expired | not) | select(.workflow_run.head_repository_id == $GITHUB_REPOSITORY_ID)] | length")
+            [ "${n:-0}" -gt 0 ] || continue
+            # main still builds when its incremental cache (host.yml) is a day old, so pull
+            # requests keep starting from recent state.
+            if [ "$GITHUB_REF" = refs/heads/main ]; then
+              cache_os=$(case $os in macos) echo macOS ;; linux) echo Linux ;; windows) echo Windows ;; esac)
+              newest=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=incremental-$cache_os-&ref=refs/heads/main&sort=created_at&direction=desc&per_page=1" \
+                --jq '.actions_caches[0].created_at // empty')
+              if [ -z "$newest" ] || [ $(( $(date +%s) - $(date -d "$newest" +%s) )) -gt 86400 ]; then
+                echo "::notice::$os already passed, but builds to refresh main's incremental cache"
+                continue
+              fi
+            fi
+            echo "$os=passed" >> "$GITHUB_OUTPUT"
+            echo "::notice::$os already passed with this exact code; not building it again"
+          done
 
   # Build and unit tests on each OS (host.yml). The browser e2e suite runs locally only.
   macos:
     name: macOS
     needs: changes
-    if: needs.changes.outputs.host == 'true'
+    if: needs.changes.outputs.host == 'true' && needs.changes.outputs.macos != 'passed'
     uses: ./.github/workflows/host.yml
-    with: { os: macos-latest }
+    with: { os: macos-latest, pass-key: 'ci-pass-macos-latest-${{ needs.changes.outputs.key }}' }
 
   linux:
     name: Linux
     needs: changes
-    if: needs.changes.outputs.host == 'true'
+    if: needs.changes.outputs.host == 'true' && needs.changes.outputs.linux != 'passed'
     uses: ./.github/workflows/host.yml
-    with: { os: ubuntu-latest }
+    with: { os: ubuntu-latest, pass-key: 'ci-pass-ubuntu-latest-${{ needs.changes.outputs.key }}' }
 
   windows:
     name: Windows
     needs: changes
-    if: needs.changes.outputs.host == 'true'
+    if: needs.changes.outputs.host == 'true' && needs.changes.outputs.windows != 'passed'
     uses: ./.github/workflows/host.yml
-    with: { os: windows-latest }
+    with: { os: windows-latest, pass-key: 'ci-pass-windows-latest-${{ needs.changes.outputs.key }}' }
 
   site:
     needs: changes

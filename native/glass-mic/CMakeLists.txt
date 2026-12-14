@@ -17,7 +17,10 @@ set(DRIVER_IDENTIFIER "dev.glassdesk.microphone")
 set(DRIVER_UID "6C1D7C2E-4B8A-4F0E-9E57-6F3B2A9C1D40")
 set(DRIVER_ENTRYPOINT "GlassMicrophoneEntryPoint")
 
+# A libASPL already installed in the build directory (CI restores it from a cache) is used
+# as it is: fetching and building it takes over a minute.
 include(ExternalProject)
+if(NOT EXISTS ${CMAKE_CURRENT_BINARY_DIR}/libASPL-prefix/lib/libASPL.a)
 ExternalProject_Add(libASPL
   GIT_REPOSITORY https://github.com/gavv/libASPL.git
   GIT_TAG 633e0f70203edd87d320fc5a3cae901e1363aac5
@@ -31,9 +34,12 @@ ExternalProject_Add(libASPL
     -DBUILD_TESTING=OFF
   LOG_DOWNLOAD YES LOG_CONFIGURE YES LOG_BUILD YES LOG_INSTALL YES
 )
+endif()
 
 add_library(${DRIVER_NAME} MODULE Driver.cpp)
-add_dependencies(${DRIVER_NAME} libASPL)
+if(TARGET libASPL)
+  add_dependencies(${DRIVER_NAME} libASPL)
+endif()
 target_include_directories(${DRIVER_NAME} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/libASPL-prefix/include)
 target_link_libraries(${DRIVER_NAME} PRIVATE
   ${CMAKE_CURRENT_BINARY_DIR}/libASPL-prefix/lib/libASPL.a

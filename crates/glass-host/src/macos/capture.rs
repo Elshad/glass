@@ -642,7 +642,7 @@ pub fn watch(display: &Display) -> Result<Watch> {
 }
 
 /// A BGRA pixel buffer's pixels, rows packed (`None` for other formats).
-fn copy_bgra(image: &CVImageBuffer) -> Option<(usize, usize, Vec<u8>)> {
+pub(crate) fn copy_bgra(image: &CVImageBuffer) -> Option<(usize, usize, Vec<u8>)> {
     use objc2_core_video::{
         CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight,
         CVPixelBufferGetPixelFormatType, CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress,

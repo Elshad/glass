@@ -2,6 +2,69 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## 0.23.0
+
+December 12, 2026
+
+### Letting people in
+
+- **Let someone in to watch only.** The prompt that asks whether to let a viewer in has **View only** next to Allow and Deny (also in the Glass app, the admin page, and `glass allow --view-only`): they see the screen, with no mouse, keyboard, clipboard or files.
+
+### Viewer
+
+- **Copy and paste files.** Files copied in Finder or Explorer on this device paste on the computer as files: paste into a folder there and they're copied in. Files copied on the computer are offered here as a download.
+- **Sharper over WebRTC.** Opened from glassdesk.dev, the viewer asked the computer for a whole new picture every second, which kept restarting Sharp text's refinement. It no longer does.
+
+### Windows
+
+- **Closing Remote Desktop no longer strands Glass.** When Glass runs in a Remote Desktop session and that window closes (or its VPN drops), the session lost its screen: no picture, no pointer, no input. With the Glass service installed (`glass service install`), Glass now moves the session back to the computer's own screen, locked, as `tscon` would; without it, viewers are told what happened and how to fix it.
+- **HDR displays look right.** On a Windows PC with HDR on, the picture was washed out or blank. Glass now maps it to ordinary colours at the brightness you set for SDR content in Windows.
+
+### Security
+
+- **Only let in viewers from your networks.** `glass config allow-from 192.168.1.0/24,100.64.0.0/10` turns away anyone connecting from other addresses before they can sign in. This computer is always allowed.
+
+### Host
+
+- **Lock when the last viewer leaves, and a plain wallpaper while viewed.** `glass config lock-on-leave on` and `glass config plain-wallpaper on`.
+
+### Recording
+
+- **Every display is recorded.** With All displays, each display goes to its own file ("… display 2.mp4"); before, only the first was recorded.
+
+### Tunnels
+
+- **`glass tunnel`.** Forward a port here to one on a computer you own (a database, a dev server, another machine on its network), on the tailnet or from anywhere. `--rdp` opens Remote Desktop to a Windows PC through it.
+
+### Files
+
+- **Transfers survive a lost connection.** A file being sent to the computer, or fetched from its file browser over a link from anywhere, carries on where it stopped after reconnecting instead of failing.
+
+### Calls
+
+- **Talk with the person at the computer.** The phone button starts a call: your voice on its speakers, its microphone back to you with echo cancellation. Mac hosts, owners only; the person there is told when it starts and ends.
+- **See the computer's camera.** The camera button (Sound) shows its camera in a small window: a quick look at the room, from anywhere. Mac hosts, owners only; the person there is told, and the camera's light is on.
+
+## 0.22.3
+
+December 10, 2026
+
+### Viewer
+
+- **Sharp text works from anywhere.** Opened from glassdesk.dev, the viewer showed Sharp text as on but never asked the computer for it, so the picture stayed soft. It now turns on, and once the screen is still you get the same pixel-exact, full-colour picture as on your own network.
+- **Low data.** Displays › Low data asks for a smaller picture (about 40% of the pixels, text still readable) on a slow or metered connection. It and Sharp text turn each other off.
+- **Copies reach this device.** Text you copy with the mouse on the computer lands on this device's clipboard.
+- **Trackpad mode reaches the edges.** The cursor gets to the picture's last row and column, so an auto-hidden Dock shows on a phone.
+- **The zoom pill fades** on touch screens instead of covering the picture.
+
+### Windows
+
+- **Sharp text is sharper.** With it on, Windows sends fewer, finer frames on the same bandwidth, as the Mac does, instead of many blurry ones.
+
+### Linux
+
+- **The pointer follows a resized screen.** After the desktop changed size while streaming (xrdp, xrandr), clicks no longer land on the old size.
+
 ## 0.22.2
 
 December 10, 2026

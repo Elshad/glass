@@ -44,6 +44,7 @@ pub mod passkey;
 pub mod prefs;
 pub mod saved;
 mod rtc;
+pub mod tunnel;
 #[cfg(any(target_os = "macos", windows))]
 pub mod selftest;
 
@@ -190,6 +191,8 @@ pub struct Viewer {
     /// A change is waiting to be drawn (so a burst of frames wakes the window once).
     dirty: AtomicBool,
     last_tick: Mutex<Option<Instant>>,
+    /// Open TCP tunnels (`glass tunnel`), by id.
+    tunnels: Mutex<std::collections::HashMap<u64, tunnel::Inbox>>,
 }
 
 impl Viewer {
@@ -222,6 +225,7 @@ impl Viewer {
             changed: Notify::new(),
             dirty: AtomicBool::new(false),
             last_tick: Mutex::new(None),
+            tunnels: Mutex::new(Default::default()),
         }
     }
 

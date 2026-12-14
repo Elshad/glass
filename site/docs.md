@@ -28,7 +28,7 @@ Features:
 - **Clipboard sync.** Copy on the Mac, paste on the iPad, and the reverse: text, rich text and images.
 - **File transfer.** Send files from the iPad to the Mac's Downloads folder, or pick files on the Mac and save them on the iPad. Transfers are direct and peer-to-peer.
 - **A file browser.** The owner browses the computer's folders in the viewer (Files): previews, download, upload into any folder, new folder, rename, move to the Trash.
-- **Auto-reconnect.** Survives iPad tab suspension, network changes, and host restarts.
+- **Auto-reconnect.** Survives iPad tab suspension, network changes, and host restarts. A file being sent when the connection drops carries on where it stopped once it's back.
 - **Notifications.** On your phone, iPad or laptop, even with Glass closed: an agent needs you, someone asks to connect (Allow or Deny right from the notification), or a message. End-to-end encrypted, per device, and off until you turn them on.
 - **A real app on every device.** Install it from the browser (Add to Home Screen on iPhone and iPad): its own icon with a badge, a shortcut to each of your machines, sharing photos and files to the Mac from any app, and it opens even when the computer is asleep to say so.
 - **Self-updating client.** Open tabs reload when the Mac is updated.
@@ -41,7 +41,10 @@ Features:
 - **Sharp text.** A per-viewer mode for code and documents: native size, finer frames, HEVC 4:2:2 colour while things move and a lossless full-colour (4:4:4) picture once the screen is still.
 - **One window.** Stream a single app's window instead of the whole display (macOS).
 - **Terminal and ports.** A shell on the computer inside the viewer, and its local web servers (`/fwd/3000/`) opened from your tailnet.
-- **Recording.** Record sessions to MP4 on the computer, per session or always.
+- **Recording.** Record sessions to MP4 on the computer, per session or always, each display shown to its own file.
+- **Tunnels.** `glass tunnel <computer> 5432` makes a port on your computer reach one on another you own (or, with `--to`, a machine on its network), on the tailnet or from anywhere. `glass tunnel <computer> --rdp` opens Remote Desktop to a Windows PC through Glass.
+- **Talk with the person at the computer.** The phone button (Sound) starts a call: your voice plays on its speakers and its microphone comes back to you, echo-cancelled, with its sound. Owners only; the person there is told when a call starts and ends. Mac hosts for now.
+- **See the computer's camera.** The camera button (Sound) shows the computer's camera in a small window, a few pictures a second. Owners only; the person there gets a notification, and the camera's light is on while you watch. The first time, macOS asks the person at the computer to allow it. Mac hosts for now.
 - **Microphone and controllers.** Your microphone reaches the computer, so its apps hear you (on a Mac through Glass Microphone, a small audio driver Glass installs with one password prompt). Game controllers reach Linux hosts, and Windows hosts with the free ViGEmBus driver.
 - **Keyboards per machine.** ⌘↔Ctrl, PC-keyboard and ⌘/⌥ swaps are remembered for each computer; an optional shortcut bar puts Mac shortcuts one tap away.
 - **Power.** Wake a sleeping machine (Wake-on-LAN), restart Glass or the whole computer and reconnect.
@@ -338,8 +341,10 @@ glass fleet manage off           Forget every passkey; stop all actions
 - `--view-only`: watch only; no mouse, keyboard or controllers.
 - `--no-files`, `--no-clipboard`: no file transfer, no copy and paste.
 - `--for 1h`: how long the device's pass lasts (default 24 hours).
-- `--ask`: the person at the computer allows each connection, from a notification or with `glass allow` / `glass deny`. `glass config ask-guests on` asks for every guest; `ask-everyone on` asks for everyone.
+- `--ask`: the person at the computer allows each connection, from a notification or with `glass allow` / `glass deny`. **View only** (or `glass allow --view-only`) lets them watch, with no mouse, keyboard, clipboard or files. `glass config ask-guests on` asks for every guest; `ask-everyone on` asks for everyone.
 - `--passkey`: the device registers a passkey on first use and must use it every time, so a copied link is useless on another device.
+
+To let in only viewers on certain networks, list them: `glass config allow-from 192.168.1.0/24,100.64.0.0/10` (your LAN and a Tailscale tailnet). Anyone else is turned away before signing in; this computer itself is always allowed. `glass config allow-from ""` lets in any address again. Ten failed sign-ins from one address within 10 minutes lock it out for a while.
 
 `glass link --list` shows the devices let in by links, each with an id; `glass link --revoke <id>` cuts off one. `glass viewers` shows who's connected now and `glass kick [id]` ends a session. `glass log` is the connection history: who, when, how, and for how long.
 
@@ -381,11 +386,12 @@ More in the toolbar:
 - **Chat:** messages with the person at the computer (`glass chat "…"` from there).
 - **Terminal:** a shell on the computer, in the viewer. Drag its top edge to resize it, or use **Full screen** (or double-click its title bar); both are remembered.
 - **Forwarded ports:** open the computer's local web servers (only ports allowed with `glass config forward-ports 3000,8888`, and only for your own devices).
-- **Record on the host:** records this session to `~/Movies/Glass` (`~/Videos/Glass` on Linux). `glass config record on` records every session.
+- **Record on the host:** records this session to `~/Movies/Glass` (`~/Videos/Glass` on Linux), one file per display shown (with All displays, "… display 2.mp4" and so on). `glass config record on` records every session.
 - **Microphone:** sends your microphone to the computer, where apps pick it like any other mic.
   - **Mac:** it comes in as **Glass Microphone**, a small audio driver included with Glass, made the Mac's default input while your mic is on and put back after. Install it once: tap the mic in the viewer (owner), the Glass app (Home or Settings › Microphone from your devices), or `glass mic install`; it asks for the Mac's password. BlackHole works too if it's already installed. `glass mic uninstall` removes the driver.
   - **Linux:** it comes in as a "Glass microphone" input while your mic is on, through PipeWire or PulseAudio. It needs `pactl`; `glass mic install` adds it with your package manager if it's missing.
 - **… (More), for the owner:** **Privacy screen** (blanks the computer's screen and ignores its keyboard and mouse while you're connected; `glass privacy on|off` from there), **Restart Glass**, **Restart computer** (Glass reconnects once someone is logged in) and **Console**.
+- **When nobody's at the computer:** `glass config lock-on-leave on` locks it a few seconds after the last viewer leaves, and `glass config plain-wallpaper on` swaps the wallpaper for a plain background while anyone is viewing (less to send, and sharper sooner), putting it back afterwards. On Linux, the plain background is GNOME's.
 - **Machines:** sleeping machines Glass has seen before can be woken with Wake-on-LAN (also `glass wake <name|mac>`).
 - **Notifications** (the bell): messages, questions (an agent asking before it acts or needing your help, someone asking to connect) and activity (someone joined, an update is ready), even with Glass closed. On iPhone and iPad, add Glass to the Home Screen first. `glass notifications` lists the devices that get them (`test`, `off <id>`), as does the Glass app's Settings.
 - **… › This device:** what this browser does for Glass.
@@ -413,6 +419,8 @@ Glass shortcuts (kept by the viewer, never sent to the computer): Ctrl+Shift+F t
 Type your password at the lock screen from the viewer, as you would at the computer. Keys pressed into a password field (the lock screen, a password prompt) aren't shown to other viewers or written to Glass's log: they see "a key, into a password field". Agents with a grant can't type into one at all; they ask you with `request_help`.
 
 A laptop sleeps when its lid closes, and a sleeping computer can't be unlocked from anywhere. Turn on **Stay awake with the lid closed** (Glass app › Settings, or `glass config lid-awake on`) to keep it awake with the lid closed while it's plugged in. On battery it sleeps as usual, so it still sleeps closed in a bag. Keep a closed laptop that stays awake somewhere it can cool down.
+
+Glass keeps the computer awake so you can always reach it, but it leaves the screens alone: they sleep and lock as you set them, and stay on only while someone's viewing. To keep them on all the time, turn on **Keep screens on** (Glass app › Settings, the console, or `glass config keep-screens-on on`).
 
 - **macOS:** turning it on asks for your admin password once, to install `/etc/sudoers.d/glass-lid`. That rule lets Glass run exactly `pmset -a disablesleep 1` and `pmset -a disablesleep 0` and nothing else. Glass only turns back on a sleep it turned off itself. A virtual display (as Glass makes for **Use as a second display**) doesn't keep a closed Mac awake; a real external display does. If your company manages the Mac, its management software may remove the rule; turn the setting on again to reinstall it.
 - **Linux:** no password. While plugged in, Glass holds systemd-logind's `handle-lid-switch` inhibitor, if polkit allows it (it usually does for your own session). GNOME and KDE decide about the lid themselves, so set their own lid action too; Hyprland, Sway and others leave it to logind.
@@ -497,6 +505,8 @@ glass status [--json]        Is the service running? Capturing? Permissions? Rea
 glass link [--for 24h]   One-time magic link (and QR code), working from any network (WebRTC via glassdesk.dev)
 glass link --tailnet     The same, only for devices on your tailnet
 glass link --view-only --no-files --no-clipboard --ask --passkey   Links with limits
+glass tunnel <computer> <port> [--local N] [--to host]   A port here reaching one there (owner only)
+glass tunnel <computer> --rdp   Remote Desktop to it, through Glass
 glass link --list        Devices let in with links, with ids
 glass link --revoke [id] Cut off one device, or every device let in with a magic link
 glass viewers [--json]   Who's connected now

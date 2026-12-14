@@ -1,6 +1,7 @@
 // The host clipboard's image, fetched when needed (it can be several MB). The newest copy
 // wins: each request has an id, and only the answer to the newest one is taken. A host too
-// old to echo the id gets its answer taken for whichever request is waiting.
+// old to echo the id gets its answer taken for whichever request is waiting. Also: which
+// pastes are files rather than a picture.
 
 export function imageRequests({ ask, timeoutMs }) {
   let waiter;
@@ -24,4 +25,16 @@ export function imageRequests({ ask, timeoutMs }) {
       waiter = undefined;
     },
   };
+}
+
+/**
+ * Whether a paste's `files` are files copied in a file manager, not a picture copied from
+ * an app (a screenshot, an image in a browser), which pastes as a picture. Finder puts the
+ * file's name in the text when it copies one.
+ */
+export function pastedFiles(files, text = '') {
+  if (!files.length) return false;
+  if (files.length > 1) return true;
+  const [file] = files;
+  return !file.type.startsWith('image/') || text.trim() === file.name;
 }

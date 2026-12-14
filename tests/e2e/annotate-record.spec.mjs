@@ -3,7 +3,7 @@
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Host, expectVideo, test, expect, toolbarClick } from './harness.mjs';
+import { Host, expectVideo, pickMenuItem, test, expect, toolbarClick } from './harness.mjs';
 
 const it = test.extend({
   host: async ({}, use) => {
@@ -91,6 +91,22 @@ test.describe('recording', () => {
     expect(mp4.subarray(4, 8).toString()).toBe('ftyp');
     expect(mp4.includes(Buffer.from('moov'))).toBe(true);
     expect(mp4.length).toBeGreaterThan(2000);
+  });
+
+  it('records each display to its own file when showing them all', async ({ page, host }) => {
+    const dir = mkdtempSync(join(tmpdir(), 'glass-rec-'));
+    host.cli('config', 'recordings-dir', dir);
+    await open(page, host);
+    await pickMenuItem(page, 'btn-displays', 'All displays');
+    await expectVideo(page, 2);
+    await toolbarClick(page, 'btn-record');
+    await page.waitForTimeout(1500);
+    await toolbarClick(page, 'btn-record');
+    await expect(page.locator('.toast', { hasText: 'Recording saved' })).toBeVisible();
+    const files = readdirSync(dir).filter((f) => f.endsWith('.mp4')).sort();
+    expect(files).toHaveLength(2);
+    expect(files[0]).toMatch(/ display 2\.mp4$/);
+    for (const f of files) expect(readFileSync(join(dir, f)).includes(Buffer.from('moov'))).toBe(true);
   });
 
   it('records every session when it is turned on in the settings', async ({ page, host }) => {

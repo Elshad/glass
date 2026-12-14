@@ -302,6 +302,7 @@ impl Video {
                 let _ = tx.send(want);
             }
             if want {
+                super::wake_displays();
                 info!("capture resumed");
             } else {
                 info!("capture paused: nobody is viewing or recording");
@@ -1243,8 +1244,10 @@ impl VideoSource for Video {
     fn suspend(&self) {
         self.held.store(false, Ordering::SeqCst);
         self.sync_active();
+        crate::screens::viewing(false);
     }
     fn resume(&self) {
+        crate::screens::viewing(true);
         self.held.store(true, Ordering::SeqCst);
         self.sync_active();
     }

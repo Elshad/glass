@@ -38,6 +38,36 @@ export interface EdgeTest {
   decidedAt?: number;
   /** why it was promoted or stopped */
   note?: string;
+  /**
+   * Only for visits that arrived this way (the landing URL's utm tags), e.g. a headline matched to one ad campaign.
+   * Each list matches exactly (case-insensitive) or by prefix ending in "*". Unset = every visit.
+   */
+  when?: VisitMatch;
+}
+
+export interface VisitMatch { source?: string[]; medium?: string[]; campaign?: string[] }
+/** The landing URL's tags, lowercased; what `when` is checked against. */
+export interface VisitContext { source: string; medium: string; campaign: string }
+
+export const visitContext = (params: URLSearchParams): VisitContext => ({
+  source: (params.get("utm_source") ?? "").toLowerCase().slice(0, 100),
+  medium: (params.get("utm_medium") ?? "").toLowerCase().slice(0, 100),
+  campaign: (params.get("utm_campaign") ?? "").toLowerCase().slice(0, 200),
+});
+
+const matchOne = (pats: string[] | undefined, v: string) => !pats?.length || pats.some((p) => (p.endsWith("*") ? v.startsWith(p.slice(0, -1)) : v === p));
+export const visitMatches = (when: VisitMatch | undefined, v: VisitContext | undefined) =>
+  !when || (!!v && matchOne(when.source, v.source) && matchOne(when.medium, v.medium) && matchOne(when.campaign, v.campaign));
+
+function cleanWhen(x: unknown): VisitMatch | undefined {
+  if (!x || typeof x !== "object") return undefined;
+  const o = x as Record<string, unknown>;
+  const out: VisitMatch = {};
+  for (const k of ["source", "medium", "campaign"] as const) {
+    const list = [...new Set((Array.isArray(o[k]) ? (o[k] as unknown[]) : typeof o[k] === "string" ? [o[k]] : []).map((v) => text(v, 200).toLowerCase()).filter((v) => /^[^\s'"<>\\]{1,200}$/.test(v)))].slice(0, 20);
+    if (list.length) out[k] = list;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 export const MAX_TESTS = 20;
@@ -105,6 +135,7 @@ export function cleanEdgeTest(input: unknown): EdgeTest | null {
     ...(t.auto === true ? { auto: true } : {}),
     ...(Number.isFinite(decidedAt) && decidedAt > 0 ? { decidedAt: Math.round(decidedAt) } : {}),
     ...(note ? { note } : {}),
+    ...(cleanWhen(t.when) ? { when: cleanWhen(t.when) } : {}),
   };
 }
 
@@ -145,9 +176,9 @@ export interface Assignment {
  * Promoted: everyone gets the winner and nobody is counted. One test per page: the first that matches.
  * `takesPart: false` (crawlers, bots) only ever gets a promoted winner.
  */
-export function assign(tests: readonly EdgeTest[], path: string, visitor: string, takesPart = true): Assignment | null {
+export function assign(tests: readonly EdgeTest[], path: string, visitor: string, takesPart = true, visit?: VisitContext): Assignment | null {
   for (const t of tests) {
-    if (t.status === "stopped" || !pathMatchesTest(t.path, path)) continue;
+    if (t.status === "stopped" || !pathMatchesTest(t.path, path) || !visitMatches(t.when, visit)) continue;
     if (t.status === "promoted") {
       const w = t.variants.find((v) => v.id === t.winner);
       return w && w.ops.length ? { test: t.id, variant: w, exposed: false } : null;

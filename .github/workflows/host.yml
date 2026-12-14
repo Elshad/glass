@@ -7,6 +7,8 @@ on:
   workflow_call:
     inputs:
       os: { type: string, required: true }
+      # Names the artifact that marks this code as passed on this OS (ci.yml's changes job).
+      pass-key: { type: string, required: true }
 
 env:
   CARGO_TERM_COLOR: always
@@ -31,15 +33,36 @@ jobs:
           # warm and the cache never fills up with branch copies.
           shared-key: ci-${{ runner.os }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # rust-cache keeps the dependencies but not glass-host itself, which is most of the build
+      # (82k lines, compiled twice: tests and binary). rustc's incremental state from main's last
+      # build makes a change recompile only what it touched: about 6x faster per compile.
+      - uses: actions/cache/restore@v4
+        with:
+          path: target/ci/incremental
+          key: incremental-${{ runner.os }}-${{ github.sha }}
+          restore-keys: incremental-${{ runner.os }}-
+      - shell: bash
+        run: mkdir -p target/ci && touch target/ci/.job-start
       - run: cargo test --workspace --profile ci
         env:
+          CARGO_INCREMENTAL: 1
           # The Windows job creates a real firewall rule and reads its addresses back.
           GLASS_FIREWALL_INTEGRATION: ${{ runner.os == 'Windows' && '1' || '0' }}
       - run: cargo build --profile ci -p glass-host
+        env: { CARGO_INCREMENTAL: 1 }
       # The GPU encoders' GStreamer library (libglass_gst.so, loaded at run time) builds;
       # the GPU tests are ignored: runners have no VA or NVENC device.
       - if: runner.os == 'Linux'
         run: cargo build --profile ci -p glass-gst
+        env: { CARGO_INCREMENTAL: 1 }
+      # libASPL (the mic driver's library) only changes with its pinned commit in CMakeLists.txt.
+      - if: runner.os == 'macOS'
+        uses: actions/cache@v4
+        with:
+          path: |
+            target/glass-mic/libASPL-prefix/lib
+            target/glass-mic/libASPL-prefix/include
+          key: libaspl-${{ hashFiles('native/glass-mic/CMakeLists.txt') }}
       # Glass Microphone (native/glass-mic): builds, and loads as an audio plug-in.
       - if: runner.os == 'macOS'
         run: |
@@ -58,3 +81,21 @@ jobs:
         with: { node-version: 24 }
       - if: runner.os == 'Linux'
         run: node --test tests/unit/*.test.mjs
+      # Only main saves the incremental state, like rust-cache. Crates this build didn't
+      # compile (an old dependency set) are dropped first, so the cache doesn't grow.
+      - if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: find target/ci/incremental -mindepth 1 -maxdepth 1 -type d ! -newer target/ci/.job-start -exec rm -rf {} +
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: target/ci/incremental
+          key: incremental-${{ runner.os }}-${{ github.sha }}
+      # Marks this code as passed on this OS: the same code is not built again (ci.yml).
+      - shell: bash
+        run: echo "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" > ci-pass.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.pass-key }}
+          path: ci-pass.txt
+          retention-days: 90

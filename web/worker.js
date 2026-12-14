@@ -131,11 +131,16 @@ self.onmessage = async ({ data }) => {
     // without AudioDecoder (Safari < 26) the host keeps sending PCM.
     if (await decodesOpus()) codecs.push('opus');
     codecs.push('nack'); // Asks for lost fragments again instead of whole new keyframes.
+    // Lossless pictures (sharp text) over RTP video, drawn by main.js (rtp-lossless.js).
+    if (data.rtpLossless) codecs.push('rtp-lossless');
     setInterval(() => datagramWriter?.write(ping(performance.now())).catch(() => {}), PING_INTERVAL_MS);
     setInterval(tick, 1000);
     setInterval(() => {
-      if (!nackOn || !visible) return;
-      for (let i = 0; i < streams.length && i < streamCount; i++) streams[i]?.repair(rttMs);
+      if (!visible) return;
+      for (let i = 0; i < streams.length && i < streamCount; i++) {
+        streams[i]?.checkStall();
+        if (nackOn) streams[i]?.repair(rttMs);
+      }
     }, NACK_TICK_MS);
     run();
   } else if (data.type === 'certHash') {
@@ -157,10 +162,11 @@ self.onmessage = async ({ data }) => {
     localCursor = data.on;
     sendControl({ t: 'localCursor', on: localCursor });
   } else if (data.type === 'sendFile') {
-    const id = `${Date.now()}-${data.file.name}`;
-    sendFile(id, data.file, data.dir).catch((e) => {
-      log('error', `send file failed: ${e.message ?? e}`);
-      self.postMessage({ type: 'fileFailed', id, name: data.file.name, direction: 'up', reason: e.message ?? String(e) });
+    startUpload(`${Date.now()}-${data.file.name}`, data.file, data.dir, { key: randomKey(), offset: 0 });
+  } else if (data.type === 'sendClipFiles') {
+    sendClipFiles(data.files).catch((e) => {
+      log('error', `paste files failed: ${e.message ?? e}`);
+      self.postMessage({ type: 'fileFailed', id: 'clip', name: 'pasted files', direction: 'up', reason: e.message ?? String(e) });
     });
   } else if (data.type === 'sendClipboard') {
     sendClipboard(data.clip).catch((e) => log('error', `send clipboard failed: ${e.message ?? e}`));
@@ -457,15 +463,66 @@ async function readControl(readable, session) {
     if (msg.t === 'welcome') {
       nackOn = Boolean(msg.features?.nack);
       for (const s of streams) s?.expectPicture();
+      if (msg.features?.resume) resumeTransfers();
+    }
+    if (msg.t === 'uploadStatus') {
+      const u = pausedUploads.get(msg.key);
+      if (u) {
+        pausedUploads.delete(msg.key);
+        startUpload(u.id, u.file, u.dir, { key: msg.key, offset: msg.have });
+      }
+      continue;
     }
     self.postMessage({ type: 'control', msg });
   }
 }
 
-async function sendFile(id, file, dir) {
+/** Files pasted on this device: sent, then put on the computer's clipboard and pasted. */
+async function sendClipFiles(files) {
+  const batch = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+  for (const [i, file] of files.entries()) await sendFile(`${Date.now()}-${i}-${file.name}`, file, undefined, batch);
+  sendControl({ t: 'clipboardFiles', batch, count: files.length, paste: true });
+}
+
+// Transfers cut off by a lost connection, carried on in the next session: uploads by
+// their key (the host says how much arrived), file-browser downloads by their path.
+const pausedUploads = new Map();
+const pausedDownloads = new Map();
+
+function randomKey() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function resumeTransfers() {
+  for (const [key, u] of pausedUploads) sendControl({ t: 'uploadStatus', key, name: u.file.name, ...(u.dir != null && { dir: u.dir }) });
+  for (const [path, d] of pausedDownloads) sendControl({ t: 'filesFetch', path, offset: d.got });
+}
+
+/** Sends a picked file; if the connection drops, it waits for the next one. */
+function startUpload(id, file, dir, resume) {
+  const session = transport;
+  sendFile(id, file, dir, undefined, resume).catch(async (e) => {
+    // A session that's gone (rather than a refusal) is worth waiting out.
+    const gone = !session || session !== transport || (await Promise.race([session.closed.then(() => true, () => true), new Promise((r) => setTimeout(() => r(false), 1000))]));
+    if (gone && !aborted) {
+      pausedUploads.set(resume.key, { id, file, dir });
+      self.postMessage({ type: 'filePaused', id, name: file.name, direction: 'up' });
+      return;
+    }
+    log('error', `send file failed: ${e.message ?? e}`);
+    self.postMessage({ type: 'fileFailed', id, name: file.name, direction: 'up', reason: e.message ?? String(e) });
+  });
+}
+
+async function sendFile(id, file, dir, clip, resume) {
   if (!transport) throw new Error('not connected');
   // `dir`: the file browser's folder (relative to the home folder) instead of Downloads.
-  const header = encoder.encode(JSON.stringify({ name: file.name, size: file.size, ...(dir != null && { dir }) }));
+  // `clip`: one of a batch of pasted files (sendClipFiles).
+  // `resume`: this upload's key, and where to start (a cut-off upload carrying on).
+  const offset = resume?.offset ?? 0;
+  const header = encoder.encode(
+    JSON.stringify({ name: file.name, size: file.size - offset, ...(dir != null && { dir }), ...(clip && { clip }), ...(resume && { resume: resume.key, offset }) }),
+  );
   const prefix = new Uint8Array(5 + header.length);
   prefix[0] = STREAM_FILE;
   new DataView(prefix.buffer).setUint32(1, header.length, true);
@@ -474,8 +531,8 @@ async function sendFile(id, file, dir) {
   const stream = await transport.createUnidirectionalStream();
   const writer = stream.getWriter();
   await writer.write(prefix);
-  const reader = file.stream().getReader();
-  let sent = 0;
+  const reader = (offset ? file.slice(offset) : file).stream().getReader();
+  let sent = offset;
   let lastReport = 0;
   try {
     for (;;) {
@@ -548,6 +605,12 @@ async function receiveLossless(r) {
   const chunks = [];
   for await (const chunk of r.rest()) chunks.push(chunk);
   const stream = streams[h.stream];
+  // Video as RTP (named by `rtp`): shown over the <video> by main.js, not on a canvas here.
+  if (h.rtp !== undefined) {
+    const bitmap = await createImageBitmap(new Blob(chunks, { type: 'image/png' }));
+    self.postMessage({ type: 'lossless', h, bitmap }, [bitmap]);
+    return;
+  }
   if (!stream) return;
   const bitmap = await createImageBitmap(new Blob(chunks, { type: 'image/png' }));
   if (!stream.onLossless(h, bitmap)) {
@@ -566,23 +629,35 @@ async function receiveLossless(r) {
 async function receiveFile(r) {
   const len = await r.read(4);
   const header = JSON.parse(textDecoder.decode(await r.read(new DataView(len.buffer).getUint32(0, true))));
-  const id = `${Date.now()}-${header.name}`;
-  const chunks = [];
-  let got = 0;
+  // The rest of a file-browser download that was cut off: added to what came before.
+  const before = header.offset ? pausedDownloads.get(header.fetch) : undefined;
+  if (header.offset && before?.got !== header.offset) throw new Error(`${header.name}: unexpected continuation`);
+  pausedDownloads.delete(header.fetch);
+  const id = before?.id ?? `${Date.now()}-${header.name}`;
+  const chunks = before?.chunks ?? [];
+  const total = (header.offset ?? 0) + header.size;
+  let got = header.offset ?? 0;
   let lastReport = 0;
+  const session = transport;
   try {
     for await (const chunk of r.rest()) {
       chunks.push(chunk);
       got += chunk.byteLength;
       if (performance.now() - lastReport > 200) {
         lastReport = performance.now();
-        self.postMessage({ type: 'fileProgress', id, name: header.name, done: got, total: header.streamed ? null : header.size, direction: 'down' });
+        self.postMessage({ type: 'fileProgress', id, name: header.name, done: got, total: header.streamed ? null : total, direction: 'down' });
       }
     }
     // A folder zipped on the fly has no size up front: it's whole if it ends with the zip's
     // end record (a broken remote stream just ends early).
-    if (header.streamed ? !endsLikeZip(chunks) : got !== header.size) throw new Error(`${header.name}: cut short after ${got} bytes`);
+    if (header.streamed ? !endsLikeZip(chunks) : got !== total) throw new Error(`${header.name}: cut short after ${got} bytes`);
   } catch (e) {
+    const gone = session !== transport || (await Promise.race([session.closed.then(() => true, () => true), new Promise((r) => setTimeout(() => r(false), 1000))]));
+    if (header.fetch && !header.streamed && gone && !aborted) {
+      pausedDownloads.set(header.fetch, { id, chunks, got });
+      self.postMessage({ type: 'filePaused', id, name: header.name, direction: 'down' });
+      return;
+    }
     self.postMessage({ type: 'fileFailed', id, name: header.name, direction: 'down', reason: e.message ?? String(e) });
     throw e;
   }
@@ -710,7 +785,7 @@ function tick() {
     attemptAt = performance.now();
     try { transport.close(); } catch {}
   }
-  if (!sawFrame && transport && visible && streams[0]) log('info', 'waiting for first picture', { rtt: Math.round(rttMs), control: controlBytes, ...streams[0].waitingState() });
+  if (!sawFrame && transport && visible && streams[0] && streamCount > 0) log('info', 'waiting for first picture', { rtt: Math.round(rttMs), control: controlBytes, ...streams[0].waitingState() });
   const silence = sawFrame ? SILENCE_TIMEOUT_MS : FIRST_SILENCE_TIMEOUT_MS;
   if (kill && performance.now() - lastRxMs > silence) {
     kill(`no data for ${silence} ms`);

@@ -131,6 +131,13 @@ pub async fn run(
         crate::fleet::watch();
         // What the computer is playing, for viewers' media controls (while anyone is connected).
         crate::now_playing::watch(shared.events.clone());
+        // Files copied here, for viewers to take.
+        files::clip_files::watch(shared.clipboard.clone(), shared.events.clone());
+        // A plain wallpaper while viewed, and locking once everyone's left (if asked for).
+        crate::unattended::watch();
+        // A Remote Desktop session that loses its client loses its screen: say so.
+        #[cfg(windows)]
+        crate::platform::rdp::watch(shared.events.clone());
         // A mic left on when the host last stopped left BlackHole as the default input.
         crate::mic::recover();
     }
@@ -882,6 +889,14 @@ async fn control(
         .as_ref()
         .map(|r| r.peer)
         .unwrap_or_else(|| ctx.conn.remote_address().ip().to_canonical());
+    if !crate::settings::address_allowed(&crate::settings::load().allow_from, peer) {
+        warn!("{peer}: rejected (not in allow-from)");
+        let msg = "This computer only lets in viewers from certain networks, and this isn't one of them.".into();
+        control::write_json(&mut send, &ServerMsg::Denied { msg, ended: true }).await?;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        ctx.conn.close(1u32.into(), b"address not allowed");
+        return Ok(());
+    }
     if auth_blocked(shared, peer) {
         warn!("{peer}: rejected (too many failed sign-ins)");
         control::write_json(
@@ -1092,8 +1107,14 @@ async fn control(
                 let answer = crate::approval::ask(format!("{device} · {} ({peer})", from.describe())).await;
                 drop(asking);
                 let granted = match answer {
-                    crate::approval::Answer::Allowed => {
-                        crate::access::grant_standing_pass(&access_file, crate::nearby::GRANT, crate::access::Scope::default(), &device)
+                    crate::approval::Answer::Allowed | crate::approval::Answer::ViewOnly => {
+                        let scope = crate::access::Scope {
+                            view_only: answer == crate::approval::Answer::ViewOnly,
+                            files: answer == crate::approval::Answer::Allowed,
+                            clipboard: answer == crate::approval::Answer::Allowed,
+                            ..Default::default()
+                        };
+                        crate::access::grant_standing_pass(&access_file, crate::nearby::GRANT, scope, &device)
                             .map_err(|e| warn!("{peer}: couldn't make a pass: {e:#}"))
                             .ok()
                     }
@@ -1261,7 +1282,11 @@ async fn control(
             who.truncate(cut); // drop "· just now"
         }
         let answer = crate::approval::ask(who).await;
-        if answer != crate::approval::Answer::Allowed {
+        if answer == crate::approval::Answer::ViewOnly {
+            // Let in to watch: whatever the pass or token allowed, nothing more than seeing.
+            perms = control::Perms { input: false, clipboard: false, files: false, owner: false };
+        }
+        if !answer.lets_in() {
             // A guest told no doesn't get to ask again with the same pass; and whoever isn't
             // the owner doesn't get to keep asking.
             let mut ended = false;
@@ -1375,16 +1400,29 @@ async fn control(
     let mut sharp_on = false;
     let thumbs_busy = Arc::new(AtomicBool::new(false));
     let thumbs_sent = Arc::new(std::sync::Mutex::new(crate::thumbs::Sent::default()));
-    // Sharp text's lossless pictures of a still screen; <video> (RTP) viewers can't show them.
-    let rtp_viewer = ctx.relayed.as_ref().is_some_and(|r| r.rtp_video);
+    // Sharp text's lossless pictures of a still screen. A <video> (RTP) viewer gets them only
+    // if it can tell which picture a frame shows ("rtp-lossless": crate::rtp::stamp), and
+    // each names the newest change its video was sent.
+    let rtp_stamps = match &ctx.relayed {
+        Some(r) if r.rtp_video => Some(crate::remote::bridge_stamps(r.bridge)),
+        _ => None,
+    };
     let lossless_reset = Arc::new(AtomicBool::new(false));
-    if shared.video.supports_lossless() && !rtp_viewer {
+    let rtp_lossless = codecs.iter().any(|c| c == "rtp-lossless");
+    if shared.video.supports_lossless()
+        && let Some(stamps) = match rtp_stamps {
+            None => Some(None),
+            Some(Some(stamps)) if rtp_lossless => Some(Some(stamps)),
+            Some(_) => None,
+        }
+    {
         let (conn, shared, reset) = (ctx.conn.clone(), shared.clone(), lossless_reset.clone());
         tokio::spawn(crate::lossless::run(
             conn,
             shared,
             move || crate::sharp::session_on(session_id),
             reset,
+            stamps,
         ));
     }
     // Shown on the host (menu bar / notification) for as long as this session lasts.
@@ -1466,6 +1504,10 @@ async fn control(
         support: crate::support::is_host()
             || matches!(&auth, Auth::Guest { scope, .. } if scope.support),
         cursor: crate::cursor::active(),
+        tunnels: terminal && perms.owner,
+        resume: true,
+        voice: perms.owner && crate::voice::supported(),
+        camera: perms.owner && crate::camera::supported(),
     };
     // Someone other than the owner is in: worth a notification on the owner's devices.
     if !perms.owner {
@@ -1565,6 +1607,9 @@ async fn control(
                 },
             };
             // A link without clipboard access never sees the host's clipboard.
+            if matches!(msg, ServerMsg::ClipboardFiles { .. }) && !(perms.clipboard && perms.files) {
+                continue;
+            }
             if matches!(msg, ServerMsg::Clipboard { .. }) && !perms.clipboard {
                 continue;
             }
@@ -1579,11 +1624,14 @@ async fn control(
     });
 
     let mut term = crate::terminal::Session::default();
+    let mut tunnels = crate::tunnel::Tunnels::default();
     if perms.owner && terminal {
         crate::chats::follow(ctx.ctl_tx.clone());
     }
     // This viewer's microphone: let go of however the session ends.
     let mut mic = crate::mic::Session::new(ctx.mic_on.clone());
+    let mut voice = crate::voice::Session::new(ctx.mic_on.clone(), device.clone());
+    let mut camera = crate::camera::Session::new(device.clone());
     let refuse = |msg: &str| {
         let _ = ctx.ctl_tx.send(ServerMsg::Error { msg: msg.into() });
     };
@@ -1650,6 +1698,59 @@ async fn control(
                     shared.injector.lock().unwrap().paste();
                 }
             }
+            ClientMsg::ClipboardFiles { .. } if !(perms.clipboard && perms.files) => {
+                warn!("{peer}: pasting files needs both clipboard and files; ignored")
+            }
+            ClientMsg::ClipboardFiles { batch, count, paste } => {
+                let (shared, ctl) = (shared.clone(), ctx.ctl_tx.clone());
+                let paste = paste && perms.input;
+                tokio::spawn(async move {
+                    let wait = Duration::from_secs(60);
+                    let Some(files) = files::clip_files::complete(&batch, count as usize, wait).await else {
+                        let _ = ctl.send(ServerMsg::Error { msg: "The pasted files didn't all arrive.".into() });
+                        return;
+                    };
+                    let n = files.len();
+                    let clipboard = shared.clipboard.clone();
+                    let set = tokio::task::spawn_blocking(move || {
+                        let set = clipboard.set_files(&files);
+                        files::clip_files::ours(clipboard.change_count());
+                        set
+                    })
+                    .await
+                    .unwrap_or(false);
+                    if !set {
+                        let _ = ctl.send(ServerMsg::Error { msg: "This computer can't hold files on its clipboard; they're in its temp folder.".into() });
+                        return;
+                    }
+                    info!("{n} pasted file(s) on the clipboard");
+                    if paste {
+                        shared.injector.lock().unwrap().paste();
+                    }
+                });
+            }
+            ClientMsg::UploadStatus { .. } if !perms.files => refuse("Files are turned off for this link."),
+            ClientMsg::UploadStatus { key, name, dir } => {
+                let (tx, owner) = (ctx.ctl_tx.clone(), perms.owner);
+                tokio::task::spawn_blocking(move || {
+                    let have = files::upload_status(owner, &key, &name, dir.as_deref());
+                    let _ = tx.send(ServerMsg::UploadStatus { key, have });
+                });
+            }
+            ClientMsg::DownloadClipboardFiles if !(perms.clipboard && perms.files) => {
+                refuse("Files and the clipboard are both needed to copy files from this computer.")
+            }
+            ClientMsg::DownloadClipboardFiles => {
+                let ctx = ctx.clone();
+                tokio::spawn(async move {
+                    for path in files::clip_files::copied() {
+                        let sent = if path.is_dir() { files::send_folder(&ctx.conn, &path).await } else { files::send(&ctx.conn, &path).await };
+                        if let Err(e) = sent {
+                            let _ = ctx.ctl_tx.send(ServerMsg::Error { msg: format!("send {}: {e:#}", path.display()) });
+                        }
+                    }
+                });
+            }
             ClientMsg::ClipboardImage { id } => {
                 let (clipboard, conn) = (shared.clipboard.clone(), ctx.conn.clone());
                 let ctl = ctx.ctl_tx.clone();
@@ -1671,6 +1772,9 @@ async fn control(
                     crate::remote::bridge_watching(r.bridge, on && ctx.app.allows_video());
                 }
                 if on {
+                    if !crate::testmode::enabled() {
+                        tokio::task::spawn_blocking(crate::platform::wake_displays);
+                    }
                     shared.video.request_keyframe(None);
                 }
                 info!("{peer}: video {}", if on { "resumed" } else { "paused" });
@@ -1818,12 +1922,12 @@ async fn control(
                     let _ = tx.send(files_listing(&path, hidden, req));
                 });
             }
-            ClientMsg::FilesFetch { path } => {
+            ClientMsg::FilesFetch { path, offset } => {
                 let ctx = ctx.clone();
                 tokio::spawn(async move {
                     let result = match crate::browse::resolve(&crate::browse::root(), &path) {
                         Ok(p) if p.is_dir() => files::send_folder(&ctx.conn, &p).await,
-                        Ok(p) => files::send(&ctx.conn, &p).await,
+                        Ok(p) => files::send_from(&ctx.conn, &p, offset, Some(path)).await,
                         Err(e) => Err(e),
                     };
                     if let Err(e) = result {
@@ -2031,6 +2135,20 @@ async fn control(
                     }
                 });
             }
+            ClientMsg::Voice { .. } if guest => refuse(OWNER_ONLY),
+            ClientMsg::Voice { on } => {
+                if let Err(e) = voice.set(on) {
+                    refuse(&format!("{e:#}"));
+                }
+            }
+            ClientMsg::Camera { .. } if guest => refuse(OWNER_ONLY),
+            ClientMsg::Camera { on } => {
+                if let Err(e) = camera.set(on, ctx.ctl_tx.clone()) {
+                    refuse(&format!("{e:#}"));
+                }
+            }
+            // In a call the voice goes to the speakers, not a microphone.
+            ClientMsg::Mic { .. } if voice.on() => {}
             ClientMsg::Mic { .. } if !perms.input => refuse("This link is view only."),
             ClientMsg::Mic { on } => {
                 mic.set(on);
@@ -2043,6 +2161,9 @@ async fn control(
                     refuse(&format!("{e:#}"));
                 }
             }
+            ClientMsg::Tunnel(_) if guest => refuse(OWNER_ONLY),
+            ClientMsg::Tunnel(_) if !terminal => refuse("Tunnels are turned off on this computer by its organization."),
+            ClientMsg::Tunnel(msg) => tunnels.handle(msg, ctx.ctl_tx.clone()),
             ClientMsg::Chats(_) if guest => refuse(OWNER_ONLY),
             ClientMsg::Chats(_) if !terminal => refuse("Agent chats are turned off on this computer by its organization."),
             ClientMsg::Chats(msg) => {
@@ -3191,6 +3312,9 @@ async fn uni_stream(ctx: SessionCtx, mut stream: RecvStream) -> Result<()> {
         }
         STREAM_FILE => {
             let (name, path) = files::receive(&mut stream, perms.owner).await?;
+            if files::clip_files::holds(&path) {
+                return Ok(()); // on its way to the clipboard (ClipboardFiles)
+            }
             let _ = ctx.ctl_tx.send(ServerMsg::FileSaved {
                 name,
                 path: path.display().to_string(),

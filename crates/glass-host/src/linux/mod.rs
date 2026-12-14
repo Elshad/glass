@@ -43,12 +43,13 @@ pub fn log_dir() -> std::path::PathBuf {
         .join("glass")
 }
 
-/// Blocks idle and sleep while the host runs. `tail --pid` exits with this process,
+/// Blocks sleep (so viewers can reach the computer) while the host runs, but lets the
+/// screens blank as the user set ([`screens_awake`]). `tail --pid` exits with this process,
 /// which releases the inhibitor.
 pub fn keep_awake() -> Option<std::process::Child> {
     Command::new("systemd-inhibit")
         .args([
-            "--what=idle:sleep",
+            "--what=sleep",
             "--who=Glass",
             "--why=Remote desktop host",
             "--mode=block",
@@ -64,6 +65,26 @@ pub fn keep_awake() -> Option<std::process::Child> {
         .spawn()
         .inspect_err(|e| tracing::warn!("systemd-inhibit: {e}"))
         .ok()
+}
+
+/// While someone views or records: blocks idle blanking (capture wakes the screens). Off again,
+/// they blank as the user set.
+pub fn screens_awake(on: bool) {
+    static HELD: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
+    let mut held = HELD.lock().unwrap();
+    if on && held.is_none() {
+        *held = Command::new("systemd-inhibit")
+            .args(["--what=idle", "--who=Glass", "--why=Someone is viewing this screen", "--mode=block"])
+            .args(["tail", &format!("--pid={}", std::process::id()), "-f", "/dev/null"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .inspect_err(|e| tracing::warn!("systemd-inhibit: {e}"))
+            .ok();
+    } else if !on && let Some(mut child) = held.take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
 }
 
 /// Whether this is an X11 session: an X display and no Wayland compositor. Decided once,

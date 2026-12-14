@@ -19,7 +19,7 @@ Windows shipped in 0.13.0 (beta); a ✅ there means it ran in a Windows 11 Arm V
 | Software H.264 (OpenH264) | — | ✅ | ✅ | |
 | Up to 120 fps | ✅ | 🧪 with VA-API/NVENC (OpenH264: 60) | 🧪 with hardware encode | |
 | HEVC, sharp text 4:2:2 | ✅ | ❌ | ❌ | |
-| Lossless 4:4:4 still picture | ✅ | ✅ | 🧪 | |
+| Lossless 4:4:4 still picture | ✅ | ✅ | ✅ | Windows: checked in the VM (OpenH264), `windows-vm/sharp.vm.mjs` |
 | Display P3 | ✅ | — | ❌ | |
 | Agent screenshots | ✅ | ✅ | ✅ | |
 | Display previews | ✅ | ✅ | 🧪 | Windows: the test VM has one display |
@@ -41,6 +41,7 @@ Windows shipped in 0.13.0 (beta); a ✅ there means it ran in a Windows 11 Arm V
 | Use the lock screen / sign-in screen (while signed in) | ✅ | ? | ✅ SYSTEM helper | Windows: `glass service install` keeps a SYSTEM helper on the input desktop |
 | Control elevated windows, UAC prompts | — | — | ✅ SYSTEM helper | Same service; input passes UIPI through SYSTEM |
 | Sign in after a restart (nobody signed in yet) | ❌ | ❌ | ✅ sign-in host | Windows: the same service serves the sign-in screen (screen and input only) until someone signs in, then the user's own host takes over |
+| Keep the screen when a Remote Desktop session disconnects | — | — | ✅ moved to the console, locked | Windows: the same service does what `tscon <id> /dest:console` does when nobody is signed in at the computer. Without it, viewers are told what happened |
 | Send Ctrl+Alt+Del | — | — | ✅ SendSAS | Viewer's More menu. Needs the secure-desktop service (sets the SoftwareSASGeneration policy) |
 | Found on the same network (mDNS) | ✅ | 🧪 | 🧪 | Announcing, and letting a device there ask to connect; listed in the Glass app (macOS, Windows) and by `glass nearby`. Run on a Mac only so far |
 | Wake on LAN, restart Glass/computer | ✅ | ✅ | 🧪 | Windows: restarting Glass works in the VM |
@@ -56,6 +57,8 @@ Windows shipped in 0.13.0 (beta); a ✅ there means it ran in a Windows 11 Arm V
 | Clipboard text | ✅ | ✅ | ✅ | |
 | Clipboard rich text (HTML) | ✅ | ❌ | ✅ CF_HTML | |
 | Clipboard images | ✅ | ✅ | ✅ PNG + bitmap | |
+| Paste files copied on the viewer | ✅ file URLs | 🧪 uri-list / GNOME list | 🧪 CF_HDROP | Viewer to computer: paste into a Finder/Explorer window to copy them there |
+| Files copied on the computer, offered to the viewer | ✅ | ❌ | 🧪 CF_HDROP | Downloaded on request; folders zipped |
 | File transfer, folders | ✅ | ✅ | ✅ | Windows: folders not yet tried |
 | File browser | ✅ | ✅ | ✅ | |
 | Move to Trash | ✅ | ✅ gio | ✅ Recycle Bin | |

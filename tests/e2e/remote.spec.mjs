@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { BINARY, Host, expectVideo, freePort, test, expect, toolbarClick } from './harness.mjs';
+import { BINARY, Host, expectVideo, freePort, hudText, pickMenuItem, test, expect, toolbarClick } from './harness.mjs';
 
 const SITE = resolve(import.meta.dirname, '../../site');
 
@@ -80,11 +80,52 @@ test('a link from anywhere connects over WebRTC: video, input and files', async 
 
     // Its logs reach the host over the connection (there's no web server to post them to).
     await expect.poll(() => host.clientLog('remote: connected').length, { timeout: 10_000 }).toBeGreaterThan(0);
+    // The worker decodes no video over RTP, so it doesn't wait for (and ask for) keyframes.
+    expect(host.clientLog('waiting for first picture').filter((e) => e.data.keyRequests > 0)).toEqual([]);
 
     // A reload signs in with the saved pass, not the spent link.
     await page.reload();
     await expectVideo(page);
   } finally {
+    await host.stop();
+  }
+});
+
+test('sharp text over RTP: a still screen shows exactly, over the <video>, until it changes', async ({ page }) => {
+  const host = await remoteHost();
+  const refreshes = () => host.clientLog('lossless refresh').map((e) => e.data);
+  const hudLine = async () => (await hudText(page)).split('\n')[0];
+  // Display 0's background and the sweeping bar, in RGB, exactly (as tests/e2e/lossless).
+  const PATTERN = [[30, 80, 200], [255, 255, 255]];
+  try {
+    const { url } = JSON.parse(host.cli('link', '--anywhere', '--json'));
+    await page.goto(url);
+    await expectVideo(page);
+    await expect(page.locator('#screens > video:not(.hidden)')).toHaveCount(1);
+    await page.keyboard.press('Control+Shift+H'); // stats, for the HUD
+    await host.post('/test/pause?on=true');
+    await pickMenuItem(page, 'btn-displays', 'Sharp text');
+    await expect.poll(() => refreshes().length, { timeout: 20_000 }).toBeGreaterThan(0);
+    const [first] = refreshes();
+    expect(first).toMatchObject({ stream: 0, x: 0, y: 0, w: 640, h: 360, fw: 640, fh: 360, rtp: true });
+    expect(PATTERN).toContainEqual(first.pixel.slice(2));
+    const overlay = page.locator('#screens > video:not(.hidden) + canvas.lossless');
+    await expect(overlay).toBeVisible();
+    await expect.poll(() => hudLine()).toContain('4:4:4');
+    // It covers the video exactly.
+    const [v, o] = await Promise.all([page.locator('#screens > video:not(.hidden)').boundingBox(), overlay.boundingBox()]);
+    expect(o).toEqual(v);
+    // Refinements of the still picture don't end it; motion does, and stillness brings it back.
+    await page.waitForTimeout(1500);
+    await expect(overlay).toBeVisible();
+    await host.post('/test/pause?on=false');
+    await expect(overlay).toBeHidden();
+    await host.post('/test/pause?on=true');
+    await expect.poll(() => refreshes().length, { timeout: 20_000 }).toBeGreaterThan(1);
+    await expect(overlay).toBeVisible();
+    expect(PATTERN).toContainEqual(refreshes().at(-1).pixel.slice(2));
+  } finally {
+    await host.post('/test/pause?on=false').catch(() => {});
     await host.stop();
   }
 });

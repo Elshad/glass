@@ -419,6 +419,8 @@ pub fn relayed_peer(path: &str) -> Option<Relay> {
 struct BridgeSignals {
     authed: tokio::sync::watch::Sender<bool>,
     watching: tokio::sync::watch::Sender<bool>,
+    /// The changes its RTP video sent, for lossless pictures (crate::rtp::Stamps).
+    stamps: Arc<crate::rtp::Stamps>,
 }
 
 static BRIDGES: std::sync::Mutex<Option<std::collections::HashMap<u64, BridgeSignals>>> =
@@ -428,6 +430,13 @@ fn with_bridge(id: u64, f: impl FnOnce(&BridgeSignals)) {
     if let Some(b) = BRIDGES.lock().unwrap().as_ref().and_then(|m| m.get(&id)) {
         f(b);
     }
+}
+
+/// What a bridge's RTP video has sent (`None`: no such bridge).
+pub fn bridge_stamps(id: u64) -> Option<Arc<crate::rtp::Stamps>> {
+    let mut stamps = None;
+    with_bridge(id, |b| stamps = Some(b.stamps.clone()));
+    stamps
 }
 
 pub fn bridge_authed(id: u64) {
@@ -448,6 +457,7 @@ fn register_bridge() -> (u64, crate::rtp::Viewer, BridgeGuard) {
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let (authed_tx, authed) = tokio::sync::watch::channel(false);
     let (watching_tx, watching) = tokio::sync::watch::channel(true);
+    let stamps = Arc::new(crate::rtp::Stamps::default());
     BRIDGES
         .lock()
         .unwrap()
@@ -457,6 +467,7 @@ fn register_bridge() -> (u64, crate::rtp::Viewer, BridgeGuard) {
             BridgeSignals {
                 authed: authed_tx,
                 watching: watching_tx,
+                stamps: stamps.clone(),
             },
         );
     (
@@ -465,6 +476,7 @@ fn register_bridge() -> (u64, crate::rtp::Viewer, BridgeGuard) {
             authed,
             watching,
             id,
+            stamps,
         },
         BridgeGuard(id),
     )

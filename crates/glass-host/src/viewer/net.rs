@@ -585,8 +585,10 @@ async fn once(target: &Target, viewer: &Arc<Viewer>, rx: &mut mpsc::UnboundedRec
             msg = control.recv() => {
                 let Some(msg) = msg else { return Ok(End::Closed("control stream ended".into())) };
                 match msg["t"].as_str().unwrap_or_default() {
+                    "tunnel" => viewer.tunnel_msg(&msg),
                     "welcome" | "layout" => {
                         if msg["t"] == "welcome" {
+                            viewer.tunnels_lost();
                             // A token typed for this computer got in: remembered, as a browser does.
                             if let Some(t) = target.token.as_ref().filter(|_| !target.is_self) {
                                 super::prefs::update(&target.dns, |m| m.token = Some(t.clone()));

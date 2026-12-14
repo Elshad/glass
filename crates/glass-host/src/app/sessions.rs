@@ -34,6 +34,9 @@ impl GlassApp {
                         .child(Button::new(("deny", id)).ghost().small().label("Deny").on_click(move |_, window, cx| {
                             act(window, cx, move || actions::decide(id, false))
                         }))
+                        .child(Button::new(("watch", id)).ghost().small().label("View only").on_click(move |_, window, cx| {
+                            act(window, cx, move || actions::decide_as(id, true, true))
+                        }))
                         .child(Button::new(("allow", id)).primary().small().label("Allow").on_click(move |_, window, cx| {
                             act(window, cx, move || actions::decide(id, true))
                         })),

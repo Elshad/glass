@@ -248,6 +248,12 @@ pub fn mono_pcm(data: &[u8]) -> Option<Vec<u8>> {
 
 /// One KIND_MIC datagram from a session that turned its mic on.
 pub fn packet(data: &[u8]) {
+    if crate::voice::active() && !crate::testmode::enabled() {
+        if let Some(pcm) = mono_pcm(data) {
+            crate::voice::play(&pcm);
+        }
+        return;
+    }
     if crate::testmode::enabled() {
         crate::testmode::record_mic(data.len());
         return;

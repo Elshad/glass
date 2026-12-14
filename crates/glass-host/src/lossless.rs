@@ -7,7 +7,10 @@
 //!
 //! On macOS capture switches to BGRA while sharp text is on, so the last captured image is
 //! the exact picture. Linux sends the BGRx frames PipeWire captured, unconverted.
-//! WebRTC viewers get it over the bridged "uni" data channel; RTP (<video>) viewers don't.
+//! WebRTC viewers get it over the bridged "uni" data channel. RTP (`<video>`) viewers that
+//! can tell which picture a frame shows (crate::rtp::stamp) get it too, drawn over the video;
+//! each picture names the newest change sent before it (`rtp`), so one overtaken on its way
+//! isn't shown.
 //!
 //! Stream layout (host -> client, unidirectional): `STREAM_LOSSLESS`, u32 LE header length,
 //! JSON [`Header`], then the PNG.
@@ -51,6 +54,9 @@ pub struct Header {
     pub fw: usize,
     pub fh: usize,
     pub capture_us: u64,
+    /// RTP viewers: the RTP timestamp of the newest change sent before this picture.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rtp: Option<u32>,
 }
 
 /// The smallest rectangle covering every pixel that differs, `None` when they're the same.
@@ -233,11 +239,13 @@ fn step(t: &mut Track, generation: u64, read: impl FnOnce() -> Option<Arc<RawFra
 }
 
 /// Sends lossless refreshes to one session while `wanted()` says so. Ends with the session.
+/// `stamps`: its video goes as RTP, and these are the changes sent.
 pub async fn run(
     conn: wtransport::Connection,
     shared: Arc<crate::server::Shared>,
     wanted: impl Fn() -> bool,
     reset: Arc<std::sync::atomic::AtomicBool>,
+    stamps: Option<Arc<crate::rtp::Stamps>>,
 ) {
     let mut tracks: Vec<Track> = Vec::new();
     let mut tick = tokio::time::interval(TICK);
@@ -259,6 +267,14 @@ pub async fn run(
         for (i, t) in tracks.iter_mut().enumerate() {
             t.showing(streams[i].id);
             let Some(generation) = shared.video.frame_generation(i as u8) else { continue };
+            // Read before the picture: a change sent after this is then newer than it.
+            let rtp = match &stamps {
+                Some(stamps) => match stamps.latest(i as u8) {
+                    Some(ts) => Some(ts),
+                    None => continue, // nothing of this stream has reached the viewer yet
+                },
+                None => None,
+            };
             let video = shared.video.clone();
             let now = Instant::now();
             let Some((frame, rect)) = step(t, generation, || video.raw_frame(i as u8), now) else { continue };
@@ -283,6 +299,7 @@ pub async fn run(
                 fw: frame.width,
                 fh: frame.height,
                 capture_us: frame.capture_us,
+                rtp,
             };
             match send(&conn, &stream_bytes(&header, &png)).await {
                 Ok(()) => t.sent = Some(frame),
@@ -478,12 +495,16 @@ mod tests {
 
     #[test]
     fn stream_layout() {
-        let h = Header { stream: 1, x: 0, y: 0, w: 2, h: 2, fw: 2, fh: 2, capture_us: 5 };
+        let h = Header { stream: 1, x: 0, y: 0, w: 2, h: 2, fw: 2, fh: 2, capture_us: 5, rtp: None };
         let bytes = stream_bytes(&h, b"PNG");
         assert_eq!(bytes[0], STREAM_LOSSLESS);
         let len = u32::from_le_bytes(bytes[1..5].try_into().unwrap()) as usize;
         let json: serde_json::Value = serde_json::from_slice(&bytes[5..5 + len]).unwrap();
         assert_eq!(json["fw"], 2);
+        assert!(json.get("rtp").is_none(), "only for RTP viewers");
         assert_eq!(&bytes[5 + len..], b"PNG");
+        let rtp = stream_bytes(&Header { rtp: Some(4_000_000_000), ..h }, b"PNG");
+        let json: serde_json::Value = serde_json::from_slice(&rtp[5..rtp.len() - 3]).unwrap();
+        assert_eq!(json["rtp"], 4_000_000_000u32);
     }
 }

@@ -21,7 +21,7 @@ pub struct Request {
 
 struct Pending {
     request: Request,
-    answer: oneshot::Sender<bool>,
+    answer: oneshot::Sender<Answer>,
 }
 
 static PENDING: Mutex<Vec<Pending>> = Mutex::new(Vec::new());
@@ -29,6 +29,8 @@ static PENDING: Mutex<Vec<Pending>> = Mutex::new(Vec::new());
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Answer {
     Allowed,
+    /// Let in to watch only: no input, clipboard or files.
+    ViewOnly,
     /// Someone said no.
     Denied,
     /// Nobody answered in time.
@@ -52,15 +54,12 @@ pub async fn ask(who: String) -> Answer {
     // The on-screen prompt answers through the same queue as the CLI.
     let body = format!("{who}\nwants to see and control this computer.");
     tokio::spawn(async move {
-        if let Some(allow) =
-            crate::notify::confirm("Glass", &body, "Allow", "Deny", TIMEOUT).await
-        {
-            decide(id, allow);
+        if let Some(choice) = crate::notify::choose("Glass", &body, ["Allow", "View only", "Deny"], TIMEOUT).await {
+            answer(id, [Answer::Allowed, Answer::ViewOnly, Answer::Denied][choice]);
         }
     });
     let answer = match tokio::time::timeout(TIMEOUT, rx).await {
-        Ok(Ok(true)) => Answer::Allowed,
-        Ok(Ok(false)) => Answer::Denied,
+        Ok(Ok(answer)) => answer,
         _ => Answer::Unanswered,
     };
     PENDING.lock().unwrap().retain(|p| p.request.id != id);
@@ -70,13 +69,33 @@ pub async fn ask(who: String) -> Answer {
 
 /// Answers a waiting request; false if there's no such request (any more).
 pub fn decide(id: u64, allow: bool) -> bool {
+    answer(id, if allow { Answer::Allowed } else { Answer::Denied })
+}
+
+/// `decide`, with view-only as a third answer.
+pub fn decide_as(id: u64, allow: bool, view_only: bool) -> bool {
+    answer(id, match (allow, view_only) {
+        (false, _) => Answer::Denied,
+        (true, true) => Answer::ViewOnly,
+        (true, false) => Answer::Allowed,
+    })
+}
+
+fn answer(id: u64, answer: Answer) -> bool {
     let mut pending = PENDING.lock().unwrap();
     match pending.iter().position(|p| p.request.id == id) {
         Some(i) => {
             let p = pending.remove(i);
-            p.answer.send(allow).is_ok()
+            p.answer.send(answer).is_ok()
         }
         None => false,
+    }
+}
+
+impl Answer {
+    /// Let in at all (to control, or to watch).
+    pub fn lets_in(self) -> bool {
+        matches!(self, Answer::Allowed | Answer::ViewOnly)
     }
 }
 
@@ -115,5 +134,15 @@ mod tests {
         };
         assert!(decide(id, false));
         assert_eq!(waiting.await.unwrap(), Answer::Denied);
+
+        let waiting = tokio::spawn(ask("Firefox on Linux".into()));
+        let id = loop {
+            if let Some(r) = pending().into_iter().find(|r| r.who == "Firefox on Linux") {
+                break r.id;
+            }
+            tokio::task::yield_now().await;
+        };
+        assert!(decide_as(id, true, true));
+        assert_eq!(waiting.await.unwrap(), Answer::ViewOnly);
     }
 }

@@ -6,6 +6,12 @@
 //!
 //! Frames come straight from the shared encoders (`Shared::frames`); the bridge's loopback
 //! WebTransport session still carries sign-in, control, input, files and audio.
+//!
+//! A frame's RTP timestamp also says which picture it shows: its lowest bits count the
+//! changes (a refinement of a still picture keeps the count; see [`stamp`]). The browser
+//! reads it per frame (requestVideoFrameCallback), so sharp text's lossless picture can stay
+//! on top of the `<video>` until the screen really changes, as it does on the canvas, even
+//! when frames go by without being seen.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -18,7 +24,6 @@ use rtc::interceptor::{
     Attribute, BandwidthEstimator, EstimatorStats, Gcc, Interceptor, NackResponderBuilder,
     PacerBuilder, Packet, PacketReport, Slot, StreamInfo, TaggedPacket,
 };
-use rtc::media::Sample;
 use rtc::media_stream::MediaStreamTrack;
 use rtc::rtcp::payload_feedbacks::full_intra_request::FullIntraRequest;
 use rtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
@@ -26,10 +31,11 @@ use rtc::rtp_transceiver::rtp_sender::{
     RTCPFeedback, RTCRtpCodec, RTCRtpCodecParameters, RTCRtpCodingParameters,
     RTCRtpEncodingParameters, RTCRtpRtxParameters, RtpCodecKind,
 };
+use rtc::rtp::packetizer::Packetizer;
 use rtc::sansio::Protocol;
 use tokio::sync::broadcast;
 use tracing::{debug, info};
-use webrtc::media_stream::track_local::static_sample::TrackLocalStaticSample;
+use webrtc::media_stream::track_local::static_rtp::TrackLocalStaticRTP;
 use webrtc::media_stream::track_local::{TrackLocal, TrackLocalEvent};
 use webrtc::peer_connection::{
     CongestionFeedback, MediaEngine, PeerConnection, Registry, configure_congestion_control,
@@ -53,6 +59,45 @@ const KEYFRAME_SPACING: Duration = Duration::from_secs(1);
 pub const MAX_TRACKS: usize = glass_proto::MAX_STREAMS;
 
 const H264: &str = "video/H264";
+/// What the browser reads RTP packets up to (and what webrtc's own sample tracks use).
+const RTP_MTU: usize = 1200;
+/// The H.264 RTP clock.
+const CLOCK_RATE: u64 = 90_000;
+
+/// Timestamp bits that carry the change count.
+const CHANGE_BITS: u32 = 0xf;
+
+/// The RTP timestamp a frame goes out with: `ts`, its lowest four bits replaced by `changes`
+/// (how many changes its track has sent, wrapping; a refinement of a still picture doesn't
+/// count). 15/90000 s doesn't matter to playout, and successive frames are at least a
+/// millisecond (90 ticks) apart, so it still only ever goes forward.
+pub fn stamp(ts: u32, changes: u32) -> u32 {
+    (ts & !CHANGE_BITS) | (changes & CHANGE_BITS)
+}
+
+/// RTP ticks for a gap between captures.
+fn ticks(gap_us: u64) -> u32 {
+    (gap_us * CLOCK_RATE / 1_000_000) as u32
+}
+
+/// The newest change (not refinement) sent on each track, as its RTP timestamp: a lossless
+/// picture names it, so the browser can tell whether a newer change has overtaken the
+/// picture on its way (see `crate::lossless`).
+#[derive(Default)]
+pub struct Stamps(std::sync::Mutex<[Option<u32>; MAX_TRACKS]>);
+
+impl Stamps {
+    fn record(&self, stream: usize, ts: u32) {
+        if let Some(slot) = self.0.lock().unwrap().get_mut(stream) {
+            *slot = Some(ts);
+        }
+    }
+
+    /// The newest change sent on `stream`, if any has been.
+    pub fn latest(&self, stream: u8) -> Option<u32> {
+        self.0.lock().unwrap().get(stream as usize).copied().flatten()
+    }
+}
 
 fn h264(pt: u8, profile_level_id: &str) -> RTCRtpCodecParameters {
     RTCRtpCodecParameters {
@@ -294,9 +339,10 @@ pub fn offered_video(sdp: &str) -> usize {
 
 pub struct VideoOut {
     index: usize,
-    track: Arc<TrackLocalStaticSample>,
+    track: Arc<TrackLocalStaticRTP>,
     sender: Arc<dyn RtpSender>,
-    ssrc: u32,
+    /// Splits frames into packets; timestamps are set per frame (see [`stamp`]).
+    packetizer: Box<dyn Packetizer + Send>,
 }
 
 fn random_u32() -> u32 {
@@ -311,31 +357,38 @@ pub async fn add_tracks(pc: &Arc<dyn PeerConnection>, count: usize) -> Result<Ve
     let mut outs = Vec::new();
     for index in 0..count {
         let ssrc = random_u32();
-        let track = Arc::new(TrackLocalStaticSample::new(
+        let codec = h264(0, "640033").rtp_codec;
+        let packetizer = Box::new(rtc::rtp::packetizer::new_packetizer(
             Instant::now(),
-            MediaStreamTrack::new(
-                // a=msid:<stream id> <track id>; the browser reads streams[0].id.
-                format!("glass-display-{index}"),
-                format!("glass-video-{index}"),
-                format!("display {index}"),
-                RtpCodecKind::Video,
-                vec![RTCRtpEncodingParameters {
-                    rtp_coding_parameters: RTCRtpCodingParameters {
-                        ssrc: Some(ssrc),
-                        rtx: Some(RTCRtpRtxParameters { ssrc: random_u32() }),
-                        ..Default::default()
-                    },
-                    codec: h264(0, "640033").rtp_codec,
+            RTP_MTU,
+            0, // set per packet, once negotiated
+            ssrc,
+            codec.payloader()?,
+            Box::new(rtc::rtp::sequence::new_random_sequencer()),
+            CLOCK_RATE as u32,
+        ));
+        let track = Arc::new(TrackLocalStaticRTP::new(MediaStreamTrack::new(
+            // a=msid:<stream id> <track id>; the browser reads streams[0].id.
+            format!("glass-display-{index}"),
+            format!("glass-video-{index}"),
+            format!("display {index}"),
+            RtpCodecKind::Video,
+            vec![RTCRtpEncodingParameters {
+                rtp_coding_parameters: RTCRtpCodingParameters {
+                    ssrc: Some(ssrc),
+                    rtx: Some(RTCRtpRtxParameters { ssrc: random_u32() }),
                     ..Default::default()
-                }],
-            ),
-        )?);
+                },
+                codec,
+                ..Default::default()
+            }],
+        )));
         let sender = pc.add_track(track.clone() as Arc<dyn TrackLocal>).await?;
         outs.push(VideoOut {
             index,
             track,
             sender,
-            ssrc,
+            packetizer,
         });
     }
     Ok(outs)
@@ -377,6 +430,8 @@ pub struct Viewer {
     pub watching: tokio::sync::watch::Receiver<bool>,
     /// Identifies this viewer's bitrate cap among all remote viewers.
     pub id: u64,
+    /// Where the changes sent are noted, for this viewer's lossless pictures.
+    pub stamps: Arc<Stamps>,
 }
 
 /// Sends encoded frames to the browser until the connection ends.
@@ -408,12 +463,13 @@ pub async fn pump(outs: Vec<VideoOut>, target: Arc<AtomicU64>, mut viewer: Viewe
                 }
             }
         });
-        tracks.push((out, pt));
+        tracks.push((out, pt, None::<u32>));
     }
     // Frames already in flight began before this viewer: start each display on a keyframe.
     shared.video.request_keyframe(None);
     let mut started = [false; MAX_TRACKS];
     let mut last_capture = [None::<u64>; MAX_TRACKS];
+    let mut changes = [0u32; MAX_TRACKS];
 
     let mut report = tokio::time::interval(Duration::from_millis(500));
     let mut capped = false;
@@ -433,7 +489,7 @@ pub async fn pump(outs: Vec<VideoOut>, target: Arc<AtomicU64>, mut viewer: Viewe
                     Err(broadcast::error::RecvError::Closed) => return Ok(()),
                 };
                 let s = frame.stream as usize;
-                let Some((out, pt)) = tracks.get(s) else { continue };
+                let Some((out, pt, ts)) = tracks.get_mut(s) else { continue };
                 if !*viewer.watching.borrow() {
                     started[s] = false;
                     continue;
@@ -447,6 +503,12 @@ pub async fn pump(outs: Vec<VideoOut>, target: Arc<AtomicU64>, mut viewer: Viewe
                 if !started[s] && !frame.keyframe {
                     continue;
                 }
+                // The first frame after a (re)start counts as a change: changes may have gone
+                // unsent meanwhile, and a picture kept over the video would hide them.
+                let refresh = frame.refresh && started[s];
+                if !refresh {
+                    changes[s] = changes[s].wrapping_add(1);
+                }
                 started[s] = true;
                 // RTP time advances by the real gap between captures (a still screen
                 // sends rarely), so the browser plays each frame at the right moment.
@@ -456,14 +518,21 @@ pub async fn pump(outs: Vec<VideoOut>, target: Arc<AtomicU64>, mut viewer: Viewe
                     .clamp(1_000, 1_000_000);
                 last_capture[s] = Some(frame.capture_us);
                 sent_bytes += frame.data.len();
-                out.track
-                    .sample_writer(out.ssrc, *pt)
-                    .write_sample(&Sample {
-                        data: Bytes::copy_from_slice(&frame.data),
-                        duration: Duration::from_micros(gap),
-                        ..Sample::new(Instant::now())
-                    })
-                    .await?;
+                let next = match *ts {
+                    Some(prev) => prev.wrapping_add(ticks(gap)),
+                    None => random_u32(),
+                };
+                *ts = Some(next);
+                let at = stamp(next, changes[s]);
+                if !refresh {
+                    viewer.stamps.record(s, at);
+                }
+                let data = Bytes::copy_from_slice(&frame.data);
+                for mut packet in out.packetizer.packetize(Instant::now(), &data, 0)? {
+                    packet.header.timestamp = at;
+                    packet.header.payload_type = *pt;
+                    out.track.write_rtp_with_extensions(packet, &[]).await?;
+                }
             }
             _ = report.tick() => {
                 // Paused: nothing's sent, so its estimate is about nothing, and the others
@@ -498,6 +567,30 @@ pub async fn pump(outs: Vec<VideoOut>, target: Arc<AtomicU64>, mut viewer: Viewe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lowest_timestamp_bits_count_changes_and_time_still_goes_forward() {
+        assert_eq!(stamp(1000, 0), 992);
+        assert_eq!(stamp(1000, 3), 995);
+        assert_eq!(stamp(1000, 17), 993, "the count wraps");
+        assert_eq!(stamp(u32::MAX, 0), u32::MAX - 15);
+        // The smallest gap between frames still moves forward whatever the bits.
+        assert_eq!(ticks(1_000), 90);
+        assert_eq!(ticks(16_667), 1500);
+        let (a, b) = (stamp(4000, 15), stamp(4000u32.wrapping_add(ticks(1_000)), 0));
+        assert!(b.wrapping_sub(a) > 0 && b.wrapping_sub(a) < 1 << 31);
+    }
+
+    #[test]
+    fn stamps_keep_each_tracks_newest_change() {
+        let stamps = Stamps::default();
+        assert_eq!(stamps.latest(0), None);
+        stamps.record(0, 10);
+        stamps.record(0, 20);
+        stamps.record(1, 7);
+        stamps.record(MAX_TRACKS, 1); // no such track: ignored
+        assert_eq!((stamps.latest(0), stamps.latest(1), stamps.latest(2)), (Some(20), Some(7), None));
+    }
 
     #[test]
     fn counts_offered_video_lines() {

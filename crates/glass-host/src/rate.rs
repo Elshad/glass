@@ -401,6 +401,23 @@ pub fn policy(bps: u32, text: bool, max_fps: u32) -> (u32, u32) {
     }
 }
 
+/// Sharp text on an encoder whose frame rate is fixed when it's made (Windows: Media
+/// Foundation and OpenH264 budget each frame as bitrate ÷ that rate). Returns the rate to
+/// send frames at (the text policy's, at most `encoder_fps`) and the bitrate to ask the
+/// encoder for: `bps` scaled up by as much as frames are fewer, so each frame gets the
+/// share a slower stream would and the link still carries about `bps`. Without sharp text,
+/// both as they are.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub fn paced(bps: u32, encoder_fps: u32, sharp: bool) -> (u32, u32) {
+    let encoder_fps = encoder_fps.max(1);
+    if !sharp {
+        return (encoder_fps, bps);
+    }
+    let fps = policy(bps, true, encoder_fps).0.clamp(1, encoder_fps);
+    let asked = u64::from(bps) * u64::from(encoder_fps) / u64::from(fps);
+    (fps, asked.min(u64::from(u32::MAX)) as u32)
+}
+
 /// A fast screen (over 60 Hz) gets its extra frames once the link carries a full 60 fps
 /// comfortably: the adaptive rate settles near 10 Mbps for ordinary desktop work, and
 /// frames of a moving picture are mostly small differences.
@@ -423,6 +440,19 @@ fn motion_policy(bps: u32, max_fps: u32) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sharp_text_on_a_fixed_rate_encoder_sends_fewer_bigger_frames() {
+        assert_eq!(paced(4_200_000, 120, false), (120, 4_200_000), "off: as it was");
+        // 4.2 Mbps: the text policy's 15 fps, each frame 8× the bits it had at 120.
+        let (fps, asked) = paced(4_200_000, 120, true);
+        assert_eq!(fps, 15);
+        assert_eq!(asked / 120, 4_200_000 / 15);
+        // A fast link gets 60 (not more than the encoder runs at), and the same per-frame share.
+        assert_eq!(paced(20_000_000, 120, true), (60, 40_000_000));
+        assert_eq!(paced(20_000_000, 30, true), (15, 40_000_000), "half of a slower encoder's");
+        assert_eq!(paced(500_000, 0, true).0, 1, "no division by zero");
+    }
 
     #[test]
     fn a_cautious_start_climbs_fast_until_congestion() {

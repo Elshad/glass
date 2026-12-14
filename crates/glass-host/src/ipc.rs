@@ -18,7 +18,12 @@ pub enum Request {
     Disconnect { id: Option<u64> },
     /// Connections waiting to be allowed.
     Pending,
-    Decide { id: u64, allow: bool },
+    Decide {
+        id: u64,
+        allow: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        view_only: bool,
+    },
     /// A message to every viewer.
     Chat { text: String },
     /// The conversation so far.
@@ -149,7 +154,7 @@ async fn handle(req: Request) -> serde_json::Value {
             json!({ "disconnected": n })
         }
         Request::Pending => json!({ "pending": crate::approval::pending() }),
-        Request::Decide { id, allow } => json!({ "ok": crate::approval::decide(id, allow) }),
+        Request::Decide { id, allow, view_only } => json!({ "ok": crate::approval::decide_as(id, allow, view_only) }),
         Request::Chat { text } => match crate::server::host_chat(&text) {
             Ok(n) => json!({ "sent": n }),
             Err(e) => json!({ "error": format!("{e:#}") }),
@@ -216,7 +221,7 @@ mod tests {
 
     #[test]
     fn requests_are_one_json_line() {
-        let s = serde_json::to_string(&Request::Decide { id: 3, allow: true }).unwrap();
+        let s = serde_json::to_string(&Request::Decide { id: 3, allow: true, view_only: false }).unwrap();
         assert_eq!(s, r#"{"cmd":"decide","id":3,"allow":true}"#);
         let r: Request = serde_json::from_str(r#"{"cmd":"disconnect","id":null}"#).unwrap();
         assert!(matches!(r, Request::Disconnect { id: None }));

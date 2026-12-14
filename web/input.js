@@ -3,6 +3,7 @@
 import { Input, penFields, textEvents } from './proto.js';
 import { MAC_KEYCODES, NAV_KEYS, charToKey, physicalCode, KVK_SHIFT } from './keymap.js';
 import { log } from './log.js';
+import { pastedFiles } from './clip-image.js';
 import { pointsPerPx, scrollBatcher, wheelPixels } from './scroll.js';
 
 const LONG_PRESS_MS = 500;
@@ -42,11 +43,12 @@ const SHIFT_KEYCODES = [MAC_KEYCODES.ShiftLeft, MAC_KEYCODES.ShiftRight];
  * @param nextClipboard (timeoutMs, { onlyNew }) => Promise<{ text, html?, image }>, the next Mac clipboard
  * @param onMacCopy   (clip) => void, after ⌘C/⌘X: put its rich text or image here too
  * @param onPaste     ({ text, html?, image? }) => void, this device's clipboard, to paste on the Mac
+ * @param onPasteFiles (File[]) => void, files copied on this device, to paste on the computer
  * @param localShortcut (keydown) => action | undefined, Glass's own shortcuts (viewer-keys.js)
  * @param onLocalShortcut (action) => void, runs one
  */
 export function attachInput({
-  screens, keySink, send: sendNow, control, nextClipboard, onMacCopy = () => {}, onPaste, localShortcut = () => undefined, onLocalShortcut, swapCmdOption = false,
+  screens, keySink, send: sendNow, control, nextClipboard, onMacCopy = () => {}, onPaste, onPasteFiles, localShortcut = () => undefined, onLocalShortcut, swapCmdOption = false,
   ctrlAsCmd = true, pcKeyboard = false, macViewer = /Macintosh|Mac OS X/.test(navigator.userAgent), onZoom, onResize = () => {},
 }) {
   // With iPadOS set to turn the physical ⌘ key into ⌥ (so it can't claim ⌘Tab etc.),
@@ -871,7 +873,15 @@ export function attachInput({
     const data = e.clipboardData;
     const text = data?.getData('text/plain') ?? '';
     const html = data?.getData('text/html') || undefined;
-    const image = [...(data?.files ?? [])].find((f) => f.type.startsWith('image/'));
+    const files = [...(data?.files ?? [])];
+    // Files copied in Finder or Explorer (several, or one that isn't a picture, or a picture
+    // named in the text, as Finder copies one) go on the computer's clipboard as files.
+    if (onPasteFiles && pastedFiles(files, text)) {
+      log('info', 'paste: sent this device\'s files', { count: files.length });
+      onPasteFiles(files);
+      return;
+    }
+    const image = files.find((f) => f.type.startsWith('image/'));
     if (!text && !html && !image) return;
     log('info', 'paste: sent this device\'s clipboard', { length: text.length, html: Boolean(html), image: image?.size });
     if (onPaste) onPaste({ text, html, image });

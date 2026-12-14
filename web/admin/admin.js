@@ -115,6 +115,7 @@ const SSO = (k) => /^(oidc|ldap|posture|scim)-/.test(k);
 const BASIC = {
   privacy: ['Privacy screen', "Blank this screen and block its keyboard and mouse while someone's connected."],
   'lid-awake': ['Stay awake with the lid closed', 'While on power, so you can still use it from a viewer.'],
+  'keep-screens-on': ['Keep screens on', "Even when nobody's connected. Off: the screens sleep as usual, and stay on only while someone's viewing."],
   name: ['Name in the viewer', "Instead of this computer's name."],
 };
 const ADVANCED = {
@@ -168,7 +169,7 @@ function drawSettings(state) {
   const by = Object.fromEntries(state.settings.map((s) => [s.key, s]));
   const value = (k) => by[k]?.value;
 
-  draw('settings', [value('ask-guests'), value('ask-everyone'), value('privacy'), value('lid-awake'), value('name'), value('accent')], () => {
+  draw('settings', [value('ask-guests'), value('ask-everyone'), value('privacy'), value('lid-awake'), value('keep-screens-on'), value('name'), value('accent')], () => {
     const ask = value('ask-everyone') === 'on' ? 'everyone' : value('ask-guests') === 'on' ? 'guests' : 'never';
     const seg = el('ui-segmented-control', { 'default-value': ask },
       el('ui-segmented-control-indicator'),
@@ -187,7 +188,7 @@ function drawSettings(state) {
       }
     });
     const rows = [field('Ask before connecting', 'Guests are people with a link. Everyone includes your own devices.', seg)];
-    for (const k of ['privacy', 'lid-awake', 'name']) if (by[k]) rows.push(settingControl(by[k], ...BASIC[k]));
+    for (const k of ['privacy', 'lid-awake', 'keep-screens-on', 'name']) if (by[k]) rows.push(settingControl(by[k], ...BASIC[k]));
     if (by.accent) {
       const options = [...ACCENTS];
       const cur = (value('accent') || '').toLowerCase();
@@ -254,7 +255,10 @@ async function refresh() {
     $('pending').replaceChildren(...state.pending.map((p) => row(p.who, '', button('Allow', async () => {
       await api('decide', { method: 'POST', body: { id: p.id, allow: true } });
       refresh();
-    }, 'solid', `Allow ${p.who}`), button('Deny', async () => {
+    }, 'solid', `Allow ${p.who}`), button('View only', async () => {
+      await api('decide', { method: 'POST', body: { id: p.id, allow: true, view_only: true } });
+      refresh();
+    }, 'outline', `Let ${p.who} watch only`), button('Deny', async () => {
       await api('decide', { method: 'POST', body: { id: p.id, allow: false } });
       refresh();
     }, 'destructive', `Deny ${p.who}`))));

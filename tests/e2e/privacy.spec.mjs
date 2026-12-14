@@ -33,6 +33,21 @@ it('turns the privacy screen off when the viewer leaves', async ({ page, host })
   await expect.poll(() => records(host, 'privacy')).toEqual([true, false]);
 });
 
+it('shows a plain wallpaper while viewed, and locks once the last viewer leaves', async ({ browser, host }) => {
+  host.cli('config', 'plain-wallpaper', 'on');
+  host.cli('config', 'lock-on-leave', 'on');
+  const page = await browser.newPage();
+  await page.goto(host.url());
+  await expectVideo(page);
+  await expect.poll(() => records(host, 'wallpaper')).toEqual(['plain']);
+  // A reload is back within the grace period: nothing changes.
+  await page.reload();
+  await expectVideo(page);
+  await page.close();
+  await expect.poll(() => records(host, 'lock')).toEqual([true]);
+  expect(await records(host, 'wallpaper')).toEqual(['plain', 'restored']);
+});
+
 it('restarts Glass or the computer after confirming, and says so', async ({ page, host }) => {
   await page.goto(host.url());
   await expectVideo(page);
@@ -57,7 +72,7 @@ it("doesn't offer the computer menu to guests", async ({ browser, host }) => {
   await expectVideo(guest);
   // A guest's … menu has the stats, and none of the computer's controls.
   await guest.locator('#btn-more').click();
-  await expect(guest.locator('#more-panel [role^="menuitem"]', { hasText: 'Stats' })).toBeVisible();
+  await expect(guest.locator('#more-menu-item-Stats')).toBeVisible();
   await expect(guest.locator('#more-panel [role^="menuitem"]', { hasText: /Privacy|Restart|Console/ })).toHaveCount(0);
   await context.close();
 });

@@ -1,7 +1,11 @@
 import { refineWithBeacon, type BeaconSignals } from "./classify.ts";
+import { errorFingerprint, errorProps } from "./errors.ts";
+import { identifyProps } from "./identify.ts";
 import { verifyToken, visitorId } from "./crypto.ts";
 import { aiSource, hostOf } from "./referrer.ts";
 import { packClient, parseClient } from "./ua.ts";
+import { configFor } from "./edge.ts";
+import { isIgnored } from "./ip.ts";
 import { geoOf, logErr, projectOf, write, type AgentLensEnv, type ObserveOptions } from "./shared.ts";
 
 const MAX_BEACON_BYTES = 8 * 1024;
@@ -80,9 +84,15 @@ export async function handleBeacon(req: Request, env: AgentLensEnv, ctx: Executi
   const path = str(b.p, 512);
   const cf = req.cf ?? {};
   const isHuman = refined.cls === "human" || refined.cls === "agentic_browser";
+  const eventName = kind === "event" ? str(b.n, 64) : "";
+  const err = eventName === "$error" ? errorProps(b.pr, opts.release) : null;
+  const who = eventName === "$identify" ? identifyProps(b.pr) : null;
+  if (eventName === "$identify" && !who) return new Response(null, { status: 204 });
 
+  const ignore = configFor(env, host, ctx).ignore;
   ctx.waitUntil(
-    (async () =>
+    (async () => {
+      if (await isIgnored(host, ip, ignore)) return;
       write(env, {
         index: host,
         source: "beacon",
@@ -100,9 +110,10 @@ export async function handleBeacon(req: Request, env: AgentLensEnv, ctx: Executi
         asn_org: String(cf.asOrganization ?? ""),
         ua,
         signals: refined.signals.join(","),
-        event_name: kind === "event" ? str(b.n, 64) : "",
+        event_name: eventName,
         visitor: await visitorId(env.AL_SECRET ?? "", host, ip, ua),
-        detail: kind === "event" ? (b.pr ? JSON.stringify(b.pr).slice(0, 1024) : "") : kind === "pv" ? str(b.c, 128) : "",
+        detail: err ? JSON.stringify(err) : who ? JSON.stringify(who) : kind === "event" ? (b.pr ? JSON.stringify(b.pr).slice(0, 1024) : "") : kind === "pv" ? str(b.c, 128) : "",
+        error_fp: err ? errorFingerprint(err) : 0,
         duration_ms: sig.dwellMs,
         confidence: refined.confidence,
         asn: Number(cf.asn ?? 0),
@@ -121,7 +132,8 @@ export async function handleBeacon(req: Request, env: AgentLensEnv, ctx: Executi
               ttfb: Math.max(0, Math.min(120_000, Math.round(num(b.ttfb)))),
             }
           : {}),
-      }))().catch(logErr("record_beacon_failed")),
+      });
+    })().catch(logErr("record_beacon_failed")),
   );
   return new Response(null, { status: 204 });
 }

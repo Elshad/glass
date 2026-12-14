@@ -38,7 +38,7 @@ const USER_ACTIVE_LOCAL: u32 = 0;
 /// Tells macOS someone is using the computer. Posted events alone don't count while the
 /// display sleeps, and the lock screen won't check a password until someone does: without
 /// this, typing the right password from a viewer fails as "incorrect". At most once a second.
-fn declare_user_active() {
+pub(crate) fn declare_user_active() {
     use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
     static ID: AtomicU32 = AtomicU32::new(0);
     static AT: AtomicU64 = AtomicU64::new(0);

@@ -8,6 +8,7 @@ import { createUI, onPress, positionNames, setPressed } from './ui.js';
 import { log, setLogSink } from './log.js';
 import { MAC_KEYCODES as K } from './keymap.js';
 import { hostIdFor, rtpPictureOverdue, rtpVideoStats, serveRtc } from './rtc.js';
+import { LosslessOverlay, supported as rtpLosslessSupported } from './rtp-lossless.js';
 import { imageRequests } from './clip-image.js';
 import { createChat } from './chat.js';
 import { loadProfile, saveProfile } from './keyboard-profile.js';
@@ -199,6 +200,9 @@ let rtc;
 let rtpVideo = false;
 let streamCount = 1;
 const videos = [];
+const overlays = []; // sharp text's lossless pictures over each <video> (rtp-lossless.js)
+// A wide-colour screen: a Display P3 stream is drawn in P3, not clipped to sRGB.
+const wideColor = matchMedia('(color-gamut: p3)').matches;
 // Dynamic resolution: tell the host how many device pixels each display gets here (its
 // area × pixel ratio × zoom), so it encodes no more and no less. "This Mac" asks for full
 // resolution. Sizes come from ResizeObserver, so measuring never forces a layout.
@@ -378,6 +382,10 @@ const input = attachInput({
   nextClipboard,
   onMacCopy: (clip) => copyRich(clip),
   onPaste: (clip) => sendClip(clip, true),
+  onPasteFiles: (files) => {
+    ui.toast({ text: `Pasting ${files.length === 1 ? files[0].name : `${files.length} files`} on ${machineName(currentHost)}…`, icon: 'file' });
+    worker.postMessage({ type: 'sendClipFiles', files });
+  },
   localShortcut: (e) => viewerKeys.match(e),
   onLocalShortcut: (action) => (action === 'fullscreen' ? toggleFullscreen() : toggleStats()),
   swapCmdOption: storage((s) => s.getItem(SWAP_KEY)) === '1',
@@ -518,6 +526,8 @@ const ui = createUI({
   },
   onAudio: toggleAudio,
   onMic: toggleMic,
+  onTalk: toggleTalk,
+  onCamera: () => setCamera(!cameraOn),
   onFullscreen: toggleFullscreen,
   onToggleStats: toggleStats,
   onPrivacy: (on) => control({ t: 'privacy', on }),
@@ -845,6 +855,7 @@ if (remoteKey) {
     log,
     onVideo: (stream, track) => {
       const v = videoFor(stream);
+      overlays[stream]?.reset(); // a new track: its timestamps start elsewhere
       v.srcObject = new MediaStream([track]);
       v.play().catch(() => {});
     },
@@ -868,8 +879,9 @@ worker.postMessage({
   grant: grantSecret,
   rtcPort,
   device: deviceLabel(),
-  // A wide-colour screen: a Display P3 stream is drawn in P3, not clipped to sRGB.
-  wideColor: matchMedia('(color-gamut: p3)').matches,
+  wideColor,
+  // Can show sharp text's lossless pictures over a <video>, should video come as RTP.
+  rtpLossless: rtpLosslessSupported,
   decoderStep: Number(storage((s) => s.getItem(DECODER_STEP_KEY)) ?? 0),
   // bench/ only: read the test host's frame marker (see bench.js).
   bench: storage((s) => s.getItem('glass.bench')) === '1',
@@ -905,8 +917,15 @@ function videoFor(stream) {
       input.setVideoSize(i, v.videoWidth, v.videoHeight);
       thumbs.measure();
       if (pictureUp()) hideStatus();
+      firstPicture();
     });
     screens.append(v);
+    if (rtpLosslessSupported) {
+      overlays[i] = new LosslessOverlay(v, {
+        colorSpace: wideColor ? 'display-p3' : 'srgb',
+        log,
+      });
+    }
     input.observeCanvas(v);
     areaObserver.observe(v);
     videos.push(v);
@@ -920,6 +939,8 @@ function showStreams(count) {
     for (let i = 0; i < count; i++) videoFor(i);
     videos.forEach((v, i) => v.classList.toggle('hidden', i >= count));
     canvases.forEach((c) => c.classList.add('hidden'));
+    // The worker decodes nothing now: its canvas stream would ask for keyframes forever.
+    worker.postMessage({ type: 'streams', count: 0 });
     return;
   }
   videos.forEach((v) => v.classList.add('hidden'));
@@ -992,7 +1013,7 @@ worker.onmessage = ({ data }) => {
       break;
     case 'stats':
       // Over RTP the worker sees no video; the connection's own stats describe it.
-      if (rtpVideo) data = { ...data, ...rtpStats };
+      if (rtpVideo) data = { ...data, ...rtpStats, holding: overlays.some((o) => o?.showing) };
       // Logged every fifth: with the loudest sound since the last one logged.
       loggedPeak = Math.max(loggedPeak, data.audioPeak ?? 0);
       if (++statsCount % 5 === 0) {
@@ -1003,11 +1024,11 @@ worker.onmessage = ({ data }) => {
       renderHud(data);
       break;
     case 'firstFrame':
-      window.glassFirstFrame ??= performance.now();
-      // Sharp text restarts capture and the encoder: not while the first picture is coming.
-      if (sharpPending) control({ t: 'sharp', on: true });
-      sharpPending = false;
+      firstPicture();
       startAfterFirstPicture(0);
+      break;
+    case 'lossless':
+      showLossless(data.h, data.bitmap);
       break;
     case 'bench':
       // One second of the bench probe, for bench/run.mjs to collect.
@@ -1039,6 +1060,9 @@ worker.onmessage = ({ data }) => {
     case 'fileFailed':
       onFileFailed(data);
       break;
+    case 'filePaused':
+      onFilePaused(data);
+      break;
     case 'clipboardImage':
       macImages.received(data.image, data.id);
       break;
@@ -1057,6 +1081,31 @@ worker.onmessage = ({ data }) => {
 const FIRST_PICTURE_WAIT_MS = 6000;
 const PREVIEWS_AFTER_MS = 1000;
 const REST_AFTER_MS = 2000;
+/** The first picture is up (a decoded frame on the canvas, or a sized <video> over RTP). */
+function firstPicture() {
+  window.glassFirstFrame ??= performance.now();
+  // Sharp text restarts capture and the encoder: not while the first picture is coming.
+  if (sharpPending) control({ t: 'sharp', on: true });
+  sharpPending = false;
+}
+
+/** A lossless picture for a <video> (RTP); the worker draws its own on the canvas. */
+function showLossless(h, bitmap) {
+  const overlay = rtpVideo ? overlays[h.stream] : undefined;
+  if (!overlay) {
+    bitmap.close();
+    return;
+  }
+  if (!overlay.onLossless(h, bitmap)) {
+    control({ t: 'losslessReset' });
+    return;
+  }
+  if (overlay.unsupported) return;
+  // One pixel of what's now on top, so tests can check it's exact.
+  const [cx, cy] = [h.x + (h.w >> 1), h.y + (h.h >> 1)];
+  log('info', 'lossless refresh', { stream: h.stream, x: h.x, y: h.y, w: h.w, h: h.h, fw: h.fw, fh: h.fh, rtp: true, pixel: [cx, cy, ...overlay.pixel(cx, cy)] });
+}
+
 let startTimers = [];
 function cancelStart() {
   startTimers.forEach(clearTimeout);
@@ -1153,6 +1202,9 @@ function onControl(msg) {
       if (lowData) sharpWanted = false; // low data wins: sharp would ask for full size
       ui.setSharp({ available: perms.input, on: sharpWanted && perms.input, mode: 'off' });
       sharpPending = sharpWanted && perms.input;
+      // Over RTP a <video> that keeps its size says nothing new (no resize): its next frame is
+      // the first picture of this connection.
+      if (sharpPending && rtpVideo && rtpLosslessSupported) videos.forEach((v) => v.requestVideoFrameCallback(firstPicture));
       {
         // Controllers and the mic count as input: not for view-only links.
         const canInput = msg.perms?.input ?? true;
@@ -1163,8 +1215,16 @@ function onControl(msg) {
         micReady = Boolean(msg.features?.mic);
         micInstallable = Boolean(msg.features?.mic_install);
         ui.setMicAvailable((micReady || micInstallable) && canInput);
+        ui.setTalkAvailable(Boolean(msg.features?.voice) && canInput);
         if (!canInput && (micStream || micStarting)) stopMic();
+        // A call carries on in the next session.
+        if (talking && msg.features?.voice) control({ t: 'voice', on: true });
+        else if (talking) stopMic();
       }
+      // Seeing the camera carries on in the next session too, where it still can.
+      ui.setCameraAvailable(Boolean(msg.perms?.owner && msg.features?.camera));
+      if (cameraOn && msg.perms?.owner && msg.features?.camera) control({ t: 'camera', on: true });
+      else if (cameraOn) ui.setCameraOn((cameraOn = false));
       terminal.reset();
       terminal.setAvailable(Boolean(msg.perms?.owner && msg.features?.terminal));
       chats.setAvailable(Boolean(msg.perms?.owner && msg.features?.chats));
@@ -1287,6 +1347,18 @@ function onControl(msg) {
     case 'updateAvailable':
       offerUpdate(msg);
       break;
+    case 'clipboardFiles': {
+      // Files copied on the computer: offer them here, as downloads.
+      const what = msg.names.length === 1 ? msg.names[0] : `${msg.names.length} files`;
+      log('info', 'files copied on the computer', { count: msg.names.length });
+      ui.toast({
+        text: `${what} copied on ${machineName(currentHost)}`,
+        icon: 'file',
+        timeout: 10_000,
+        action: { label: 'Download', run: () => control({ t: 'downloadClipboardFiles' }) },
+      });
+      break;
+    }
     case 'clipboard':
       log('info', 'mac clipboard changed', { length: msg.text.length, html: Boolean(msg.html), image: Boolean(msg.image) });
       lastMacClipboard = { text: msg.text, html: msg.html, image: Boolean(msg.image) };
@@ -1326,6 +1398,9 @@ function onControl(msg) {
     case 'recording':
       onRecording(msg);
       break;
+    case 'camera':
+      if (cameraOn) ui.cameraPicture(msg.jpeg);
+      break;
     case 'error':
       // An older host has no answer to a display request but this: it didn't happen.
       if (!extendAcks && extended?.asking) {
@@ -1334,6 +1409,8 @@ function onControl(msg) {
       }
       // A fit that failed isn't kept, or every reconnect would try it again.
       if (msg.msg.startsWith("Couldn't fit") && resolutionMode.startsWith('fit:')) setResolution('auto');
+      // The camera couldn't start: nothing is coming to its window.
+      if (cameraOn && /camera/i.test(msg.msg)) ui.setCameraOn((cameraOn = false));
       if (msg.msg !== 'unauthorized') ui.toast({ text: msg.msg, kind: 'error', timeout: 6000 });
       log('error', `host: ${msg.msg}`);
       break;
@@ -1863,6 +1940,15 @@ function onFileReceived({ id, file }) {
   });
 }
 
+/** Cut off by a lost connection: it carries on once reconnected. */
+function onFilePaused({ id, name, direction }) {
+  const text = `${name}: paused until the connection is back`;
+  const t = transfers.get(id);
+  if (t) t.update({ text });
+  else transfers.set(id, ui.toast({ text, timeout: 0 }));
+  log('info', `${direction === 'up' ? 'upload' : 'download'} paused`, { name });
+}
+
 function onFileFailed({ id, name, direction, reason }) {
   transfers.get(id)?.dismiss();
   transfers.delete(id);
@@ -1963,6 +2049,11 @@ async function toggleMic() {
     });
     return;
   }
+  return startMic();
+}
+
+/** Turns this device's microphone on and starts sending it. */
+async function startMic() {
   const start = (micStarting = {});
   let stream;
   try {
@@ -2008,7 +2099,36 @@ function setAudioSession(playing = Boolean(audioContext), recording = Boolean(mi
   navigator.audioSession.type = recording ? 'play-and-record' : playing ? 'playback' : 'auto';
 }
 
+// A call with the person at the computer: this microphone plays on its speakers, and its
+// microphone comes back with its sound (echo-cancelled there).
+let talking = false;
+async function toggleTalk() {
+  if (talking) return stopMic();
+  talking = true;
+  ui.setTalkOn(true);
+  control({ t: 'voice', on: true });
+  if (!audioOn) toggleAudio();
+  if (!micStream && !micStarting) await startMic();
+  if (!micStream && talking) stopMic(); // the mic didn't start
+  else log('info', 'call started');
+}
+
+// The computer's camera, in a small window: pictures come a few a second while it's open.
+let cameraOn = false;
+function setCamera(on) {
+  if (on === cameraOn) return;
+  cameraOn = on;
+  ui.setCameraOn(on);
+  control({ t: 'camera', on });
+}
+
 function stopMic() {
+  if (talking) {
+    talking = false;
+    ui.setTalkOn(false);
+    control({ t: 'voice', on: false });
+    log('info', 'call ended');
+  }
   const wasOn = Boolean(micStream);
   micStarting = undefined;
   micStream?.getTracks().forEach((t) => t.stop());

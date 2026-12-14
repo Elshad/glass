@@ -15,9 +15,11 @@ export interface AgentLensBindings {
   AL_SECRET?: string;
   /** AgentLens dashboard origin: turns on edge tests (copy variants set from the dashboard, applied here). */
   AL_DASHBOARD?: string;
+  /** Session recordings bucket (agentlens-recordings): recordings stay off without it, and until the dashboard turns them on. */
+  RECORDINGS?: R2Bucket;
 }
 
-const lens = (env: AgentLensBindings) => (env.AGENTLENS && env.AL_SECRET ? { EVENTS: env.AGENTLENS, AL_SECRET: env.AL_SECRET, AL_DASHBOARD: env.AL_DASHBOARD } : null);
+const lens = (env: AgentLensBindings) => (env.AGENTLENS && env.AL_SECRET ? { EVENTS: env.AGENTLENS, AL_SECRET: env.AL_SECRET, AL_DASHBOARD: env.AL_DASHBOARD, RECORDINGS: env.RECORDINGS } : null);
 
 export function withAgentLens(req: Request, env: AgentLensBindings, ctx: ExecutionContext, next: (req: Request) => Promise<Response>): Promise<Response> {
   const l = lens(env);

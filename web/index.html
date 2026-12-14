@@ -66,6 +66,9 @@
          CSS cursor of its image on the display it's on); a second local one would trail it. */
       cursor: none;
     }
+    /* Sharp text over RTP: the exact picture of a still screen, over its <video> (rtp-lossless.js). */
+    #screens > canvas.lossless { position: absolute; flex: none; object-fit: contain; pointer-events: none; }
+    #screens > video.hidden + canvas.lossless { display: none; }
     /* Room for the status bar and home bar (… › This device › Room for system bars), plus
        the screen edges set there: padding, not an offset, so zoom keeps its origin at 0,0. */
     :root { --sa-top: 0px; --sa-right: 0px; --sa-bottom: 0px; --sa-left: 0px; --edge-top: 0px; --edge-bottom: 0px; --edge-sides: 0px; }
@@ -504,6 +507,15 @@
     #terminal header button:hover { background: var(--surface-hover); }
     #terminal-screen { min-height: 0; padding: 6px 4px 4px 10px; background: #0b0c0e; -webkit-user-select: text; user-select: text; }
     /* Chats with Claude on the host: a sheet on the right (the whole width on a phone). */
+    #camera {
+      position: fixed; z-index: 24; right: var(--right); bottom: max(10px, env(safe-area-inset-bottom));
+      width: min(320px, calc(100vw - 20px)); margin: 0; border-radius: var(--radius); overflow: hidden; animation: rise 300ms var(--ease-out);
+    }
+    #camera img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #000; }
+    #camera button {
+      position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; display: grid; place-items: center;
+      border: 0; border-radius: 50%; background: rgb(0 0 0 / 0.5); color: #fff; font-size: 16px; line-height: 1; cursor: pointer;
+    }
     #chats {
       position: fixed; z-index: 25; top: calc(var(--top) + 56px); right: var(--right); bottom: max(10px, env(safe-area-inset-bottom));
       width: min(460px, calc(100vw - 20px)); display: grid; grid-template-rows: auto 1fr auto auto; grid-template-columns: minmax(0, 1fr);
@@ -923,6 +935,12 @@
         <ui-toggle><button id="btn-mic" type="button" title="Microphone" class="hidden">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
         </button></ui-toggle>
+        <ui-toggle><button id="btn-talk" type="button" title="Talk with the person at the computer" class="hidden">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>
+        </button></ui-toggle>
+        <ui-toggle><button id="btn-camera" type="button" title="See the computer's camera" class="hidden">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3z"/></svg>
+        </button></ui-toggle>
       </div>
     </div>
     <div class="tb-group" id="tb-files" role="group" aria-label="Files">
@@ -1002,6 +1020,10 @@
     <header><span>Terminal</span><ui-toggle><button id="terminal-full" type="button">Full screen</button></ui-toggle><ui-button><button id="terminal-end" type="button">End shell</button></ui-button><ui-button><button id="terminal-close" type="button">Hide</button></ui-button></header>
     <div id="terminal-screen"></div>
   </section>
+  <figure id="camera" class="glass hidden" aria-label="The computer's camera">
+    <img id="camera-img" alt="The computer's camera">
+    <button id="camera-close" type="button" aria-label="Stop seeing the camera" title="Stop seeing the camera">×</button>
+  </figure>
   <section id="chats" class="glass hidden" aria-label="Claude">
     <header>
       <ui-button><button id="chats-back" type="button" class="hidden" aria-label="All chats" title="All chats">‹</button></ui-button>

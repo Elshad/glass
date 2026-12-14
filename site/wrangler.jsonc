@@ -15,7 +15,7 @@
     // (src/agentlens/) sees them; scripts, styles, fonts and images stay asset-only.
     "run_worker_first": [
       "/", "/app", "/app/", "/install.sh", "/install.ps1", "/help", "/help.sh", "/help.ps1", "/releases/*", "/api/*", "/signal/*", "/og.mp4", "/mark.mp4",
-      "/_al/*", "/docs", "/docs/*", "/features", "/features/*", "/guides", "/guides/*", "/vs", "/vs/*", "/changelog", "/changelog/*", "/computers", "/computers/*",
+      "/_al/*", "/docs", "/docs/*", "/features", "/features/*", "/guides", "/guides/*", "/vs", "/vs/*", "/changelog", "/changelog/*", "/computers", "/computers/*", "/mac", "/linux", "/windows", "/tailscale",
       "/robots.txt", "/sitemap.xml", "/llms.txt", "/llms-full.txt", "/index.md", "/docs.md", "/changelog.md", "/skill.md", "/.well-known/*"
     ]
   },
@@ -35,6 +35,8 @@
   // AgentLens analytics (src/agentlens/): one row per request, page beacon and download goal, read by the
   // agentlens-dashboard Worker. Needs the AL_SECRET secret; without it analytics stays off.
   "analytics_engine_datasets": [{ "binding": "AGENTLENS", "dataset": "agentlens_events" }],
+  // AgentLens session recordings (opt-in per site in the dashboard, masked, sampled): stored here, played back there.
+  "r2_buckets": [{ "binding": "RECORDINGS", "bucket_name": "agentlens-recordings" }],
   // Edge tests: the collector reads this site's running copy tests from the AgentLens dashboard (public endpoint).
   "vars": { "AL_DASHBOARD": "https://agentlens-dashboard.ntarasiuk.workers.dev" },
   "routes": [{ "pattern": "glassdesk.dev", "custom_domain": true }],

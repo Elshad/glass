@@ -34,7 +34,7 @@ Features:
 - [Remote support with nothing to install: free tools compared](https://glassdesk.dev/guides/remote-support-without-installing): Free ways to help someone with their computer remotely when they can't install software: Glass, TeamViewer QuickSupport, AnyDesk, Chrome Remote Desktop.
 - [Glass vs Jump Desktop: a Mac from an iPad, compared](https://glassdesk.dev/vs/jump-desktop): Glass is free and runs in the browser; Jump Desktop is a polished paid app that also reaches Windows. Platforms, price, latency, Pencil and more.
 - [Glass vs Parsec: a Parsec alternative for Mac and iPad](https://glassdesk.dev/vs/parsec): Parsec is built for Windows gaming hosts and has no iPad client. Glass reaches Mac and Linux from any browser, iPad included. Compared side by side.
-- [Glass vs RustDesk: two open-source remote desktops compared](https://glassdesk.dev/vs/rustdesk): Glass and RustDesk are both free and open source. How they differ: platforms, Wayland, browser access, accounts, self-hosting and latency.
+- [Glass vs RustDesk: two open-source remote desktops compared](https://glassdesk.dev/vs/rustdesk): Glass and RustDesk are both free, open source hosts for Windows, Mac and Linux. How they differ: browser access, Wayland, codecs, self-hosting, teams, latency.
 
 ## Optional
 

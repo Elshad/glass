@@ -241,17 +241,18 @@ test('a handshake hung after the transport came up is given up on too', async ()
   w.leave();
 });
 
-test('a file that can\'t be sent says so', async () => {
+test('a file picked while disconnected waits for the connection', async () => {
   const w = await startWorker();
   const file = new File(['hello'], 'a.txt');
   w.transports[0].close();
   await until(() => w.statuses().some((s) => s.startsWith('connection failed')), 'between attempts');
   w.send({ type: 'sendFile', file });
-  await until(() => w.posted.some((m) => m.type === 'fileFailed'), 'failure');
-  const failed = w.posted.find((m) => m.type === 'fileFailed');
-  assert.equal(failed.name, 'a.txt');
-  assert.equal(failed.direction, 'up');
-  assert.match(failed.id, /a\.txt$/);
+  await until(() => w.posted.some((m) => m.type === 'filePaused'), 'paused');
+  const paused = w.posted.find((m) => m.type === 'filePaused');
+  assert.equal(paused.name, 'a.txt');
+  assert.equal(paused.direction, 'up');
+  assert.match(paused.id, /a\.txt$/);
+  assert.ok(!w.posted.some((m) => m.type === 'fileFailed'));
   w.leave();
 });
 

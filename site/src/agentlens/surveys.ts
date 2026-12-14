@@ -25,6 +25,27 @@ export interface Survey {
   /** unix seconds */
   startedAt: number;
   stoppedAt?: number;
+  /** the site's look: accent color (#rrggbb, for the send button and option borders), corner, a brand line above the question */
+  style?: SurveyStyle;
+}
+
+export interface SurveyStyle {
+  accent?: string;
+  position?: "left" | "right";
+  brand?: string;
+}
+
+const HEX = /^#[0-9a-f]{6}$/i;
+export function cleanSurveyStyle(x: unknown): SurveyStyle | undefined {
+  if (!x || typeof x !== "object") return undefined;
+  const o = x as Record<string, unknown>;
+  const out: SurveyStyle = {};
+  // Goes into a style attribute on the page: exactly #rrggbb, nothing else.
+  if (typeof o.accent === "string" && HEX.test(o.accent)) out.accent = o.accent.toLowerCase();
+  if (o.position === "left") out.position = "left";
+  const brand = text(o.brand, 40);
+  if (brand) out.brand = brand;
+  return Object.keys(out).length ? out : undefined;
 }
 
 export const MAX_SURVEYS = 10;
@@ -47,6 +68,7 @@ export function cleanSurvey(input: unknown): Survey | null {
     status: o.status === "stopped" ? "stopped" : "running",
     startedAt: Number.isFinite(startedAt) && startedAt > 0 ? Math.floor(startedAt) : 0,
     ...(Number.isFinite(stoppedAt) && stoppedAt > 0 ? { stoppedAt: Math.floor(stoppedAt) } : {}),
+    ...(cleanSurveyStyle(o.style) ? { style: cleanSurveyStyle(o.style) } : {}),
   };
 }
 

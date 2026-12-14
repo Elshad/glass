@@ -271,6 +271,20 @@ pub trait Clipboard: Send + Sync {
     fn image_png(&self) -> Option<Vec<u8>> {
         None
     }
+    /// Files, as Finder, Explorer or a file manager copies them (to paste into a folder).
+    /// False where that isn't possible.
+    fn set_files(&self, _paths: &[std::path::PathBuf]) -> bool {
+        false
+    }
+    /// The files on the clipboard (copied in Finder, Explorer…), if that's what it holds.
+    fn files(&self) -> Vec<std::path::PathBuf> {
+        Vec::new()
+    }
+    /// A number that changes whenever the clipboard does; 0 where there's none (then
+    /// `files` isn't watched).
+    fn change_count(&self) -> u64 {
+        0
+    }
 }
 
 #[cfg(test)]

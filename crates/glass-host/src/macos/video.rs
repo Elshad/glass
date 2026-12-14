@@ -150,6 +150,8 @@ pub struct Video {
     watches: Mutex<std::collections::HashMap<u32, capture::Watch>>,
     /// When `heal` last looked for streams not running what's wanted.
     reconciled: Mutex<Option<std::time::Instant>>,
+    /// When sleeping displays were last woken, to rate-limit retries.
+    woken: Mutex<Option<std::time::Instant>>,
     /// Someone needs pictures (`crate::media::hold_capture`): capture runs. Changed with
     /// `streams` held.
     capturing: AtomicBool,
@@ -166,6 +168,16 @@ struct Parked {
 
 /// How often a stream that couldn't take a new setting is tried again.
 const RECONCILE_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+/// How often `wake_displays` may run when no displays are listed (sleeping screens, or a
+/// headless Mac): waking takes a moment, and repeating it every second would spin.
+const WAKE_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long `displays` waits for screens to appear after waking them, and how often it checks.
+const WAKE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+const WAKE_POLL: std::time::Duration = std::time::Duration::from_millis(250);
+
+fn wake_due(last: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    last.is_none_or(|t| now.saturating_duration_since(t) >= WAKE_COOLDOWN)
+}
 
 impl Video {
     pub fn new(
@@ -174,6 +186,10 @@ impl Video {
         audio: AudioPackets,
     ) -> Self {
         let audio = Arc::new(Mutex::new(Packetizer::new(audio)));
+        crate::voice::on_heard({
+            let audio = audio.clone();
+            move || audio.lock().unwrap().fill_silence()
+        });
         let bitrate = std::sync::atomic::AtomicU32::new(config.bitrate as u32);
         Self {
             config,
@@ -189,6 +205,7 @@ impl Video {
             cursor: AtomicBool::new(true),
             watches: Mutex::new(Default::default()),
             reconciled: Mutex::new(None),
+            woken: Mutex::new(None),
             // Off until a viewer or a recording needs it.
             capturing: AtomicBool::new(false),
             parked: Mutex::new(Parked { layout: Layout::Single(None), shows: Vec::new() }),
@@ -320,32 +337,69 @@ impl Video {
         self.start_parked(false);
     }
 
+    /// Wakes sleeping displays at most once per `WAKE_COOLDOWN`, skipping if Screen Recording
+    /// isn't allowed (a missing grant isn't a sleeping display). True when a wake ran.
+    fn wake_if_due(&self) -> bool {
+        if !super::permissions::has_screen_recording() {
+            return false;
+        }
+        {
+            let mut at = self.woken.lock().unwrap();
+            let now = std::time::Instant::now();
+            if !wake_due(*at, now) {
+                return false;
+            }
+            *at = Some(now);
+        }
+        super::wake_displays();
+        true
+    }
+
     /// `resume`; `retrying` (from `heal`) says so quietly.
     fn start_parked(&self, retrying: bool) {
-        let mut streams = self.streams.lock().unwrap();
-        if !retrying {
-            self.capturing.store(true, Ordering::SeqCst);
-        } else if !self.capturing.load(Ordering::SeqCst) {
-            // Suspended since `heal` looked: nobody wants it any more.
-            return;
-        }
-        if !streams.is_empty() {
-            return;
-        }
-        let layout = self.parked.lock().unwrap().layout;
-        let started = self.apply(&mut streams, layout).or_else(|e| match layout {
-            Layout::Single(None) => Err(e),
-            _ => {
-                if !retrying {
-                    tracing::warn!("capture: {layout:?} is gone ({e:#}); the main display instead");
-                }
-                self.apply(&mut streams, Layout::Single(None))
+        let err = {
+            let mut streams = self.streams.lock().unwrap();
+            if !retrying {
+                self.capturing.store(true, Ordering::SeqCst);
+            } else if !self.capturing.load(Ordering::SeqCst) {
+                // Suspended since `heal` looked: nobody wants it any more.
+                return;
             }
-        });
-        match started {
-            Ok(shows) => info!("capture started: displays {:?}", shows.iter().map(|d| d.id).collect::<Vec<_>>()),
-            Err(e) if retrying => tracing::debug!("capture: still can't start: {e:#}"),
-            Err(e) => tracing::warn!("capture: couldn't start ({e:#}); trying again"),
+            if !streams.is_empty() {
+                return;
+            }
+            let layout = self.parked.lock().unwrap().layout;
+            let started = self.apply(&mut streams, layout).or_else(|e| match layout {
+                Layout::Single(None) => Err(e),
+                _ => {
+                    if !retrying {
+                        tracing::warn!("capture: {layout:?} is gone ({e:#}); the main display instead");
+                    }
+                    self.apply(&mut streams, Layout::Single(None))
+                }
+            });
+            match started {
+                Ok(shows) => {
+                    info!("capture started: displays {:?}", shows.iter().map(|d| d.id).collect::<Vec<_>>());
+                    return;
+                }
+                Err(e) => e,
+            }
+        };
+        // Displays may have slept while nobody was viewing: wake them and try again.
+        let woke = self.wake_if_due();
+        if woke && !retrying {
+            self.start_parked(true);
+            if !self.capturing.load(Ordering::SeqCst) || !self.streams.lock().unwrap().is_empty() {
+                return;
+            }
+        }
+        if retrying {
+            tracing::debug!("capture: still can't start: {err:#}");
+        } else if woke {
+            tracing::warn!("capture: couldn't start ({err:#}); woke displays, trying again");
+        } else {
+            tracing::warn!("capture: couldn't start ({err:#}); trying again");
         }
     }
 
@@ -525,10 +579,23 @@ impl Video {
     }
 
     pub fn displays(&self) -> Result<Vec<DisplayInfo>> {
-        Ok(capture::list_displays()?
-            .into_iter()
-            .map(|d| d.info)
-            .collect())
+        let list = match capture::list_displays() {
+            Ok(list) => list,
+            Err(err) if self.wake_if_due() => {
+                let deadline = std::time::Instant::now() + WAKE_WAIT;
+                loop {
+                    if let Ok(list) = capture::list_displays() {
+                        break list;
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        return Err(err);
+                    }
+                    std::thread::sleep(WAKE_POLL);
+                }
+            }
+            Err(err) => return Err(err),
+        };
+        Ok(list.into_iter().map(|d| d.info).collect())
     }
 
     pub fn windows(&self) -> Result<Vec<crate::media::WindowInfo>> {
@@ -550,9 +617,11 @@ impl VideoSource for Video {
         Video::set_layout(self, layout)
     }
     fn suspend(&self) {
-        Video::suspend(self)
+        Video::suspend(self);
+        crate::screens::viewing(false);
     }
     fn resume(&self) {
+        crate::screens::viewing(true);
         Video::resume(self)
     }
     fn suspends(&self) -> bool {
@@ -790,7 +859,7 @@ impl VideoSource for Video {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_MACROBLOCKS, encoded_size, same_width};
+    use super::{MAX_MACROBLOCKS, WAKE_COOLDOWN, encoded_size, same_width, wake_due};
 
     #[test]
     fn encoded_size_follows_the_codec_and_what_viewers_need() {
@@ -810,5 +879,14 @@ mod tests {
         assert!(same_width(running, encoded_size((5120.0, 2880.0), 1.0, false, None).0));
         assert!(!same_width(running, 5120));
         assert!(same_width(1290, 1280), "a few pixels are rounding");
+    }
+
+    #[test]
+    fn display_wake_waits_out_its_cooldown() {
+        let now = std::time::Instant::now();
+        assert!(wake_due(None, now));
+        assert!(!wake_due(Some(now), now));
+        assert!(!wake_due(Some(now), now + WAKE_COOLDOWN - std::time::Duration::from_millis(1)));
+        assert!(wake_due(Some(now), now + WAKE_COOLDOWN));
     }
 }

@@ -39,6 +39,16 @@ static DROP_FRAMES: AtomicU32 = AtomicU32::new(0);
 static CORRUPT_NEXT: AtomicBool = AtomicBool::new(false);
 /// Sessions ignore what viewers send as datagrams (pings included): a page gone quiet.
 static DEAF: AtomicBool = AtomicBool::new(false);
+/// Milliseconds to wait for each piece of a file sent or received: a slow link.
+static FILE_DELAY_MS: AtomicU32 = AtomicU32::new(0);
+
+/// A slow link for files (`POST /test/slow-files?ms=`), so a test can cut one off midway.
+pub async fn file_delay() {
+    let ms = FILE_DELAY_MS.load(Ordering::Relaxed);
+    if ms > 0 && enabled() {
+        tokio::time::sleep(std::time::Duration::from_millis(ms as u64)).await;
+    }
+}
 /// Self-update requests, readable at /test/updates.
 static UPDATES: AtomicU32 = AtomicU32::new(0);
 
@@ -774,7 +784,29 @@ impl Clipboard for FakeClipboard {
     fn image_png(&self) -> Option<Vec<u8>> {
         RICH.lock().unwrap().1.clone()
     }
+
+    fn files(&self) -> Vec<std::path::PathBuf> {
+        HOST_FILES.lock().unwrap().1.clone()
+    }
+
+    fn change_count(&self) -> u64 {
+        HOST_FILES.lock().unwrap().0
+    }
+
+    fn set_files(&self, paths: &[std::path::PathBuf]) -> bool {
+        // What each holds, for tests to check what arrived.
+        *CLIP_FILES.lock().unwrap() = paths
+            .iter()
+            .map(|p| serde_json::json!({ "name": p.file_name().map(|n| n.to_string_lossy().into_owned()), "text": std::fs::read_to_string(p).unwrap_or_default() }))
+            .collect();
+        *CLIPBOARD.lock().unwrap() = String::new();
+        true
+    }
 }
+
+static CLIP_FILES: Mutex<Vec<serde_json::Value>> = Mutex::new(Vec::new());
+/// Files "copied on the computer" (POST /test/clipboard/files), and a change count.
+static HOST_FILES: Mutex<(u64, Vec<std::path::PathBuf>)> = Mutex::new((1, Vec::new()));
 
 /// What tests read and write at /test/clipboard/rich (the image as base64).
 #[derive(serde::Serialize, serde::Deserialize, Default)]
@@ -807,6 +839,13 @@ struct KindQuery {
 struct DecideQuery {
     id: Option<u64>,
     allow: bool,
+    #[serde(default)]
+    view_only: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct SlowQuery {
+    ms: u32,
 }
 
 #[derive(serde::Deserialize)]
@@ -829,6 +868,13 @@ pub fn routes(events: broadcast::Sender<ServerMsg>, downloads: PathBuf) -> axum:
             })
             .delete(|| async {
                 *INPUT.lock().unwrap() = Recorded::default();
+            }),
+        )
+        .route(
+            "/test/clipboard/files",
+            get(|| async { axum::Json(CLIP_FILES.lock().unwrap().clone()) }).post(|axum::Json(paths): axum::Json<Vec<std::path::PathBuf>>| async move {
+                let mut files = HOST_FILES.lock().unwrap();
+                *files = (files.0 + 1, paths);
             }),
         )
         .route(
@@ -894,7 +940,7 @@ pub fn routes(events: broadcast::Sender<ServerMsg>, downloads: PathBuf) -> axum:
                 |Query(q): Query<DecideQuery>| async move {
                     // No id: the oldest waiting request.
                     let id = q.id.or_else(|| crate::approval::pending().first().map(|r| r.id));
-                    let ok = id.is_some_and(|id| crate::approval::decide(id, q.allow));
+                    let ok = id.is_some_and(|id| crate::approval::decide_as(id, q.allow, q.view_only));
                     Json(serde_json::json!({"ok": ok}))
                 },
             ),
@@ -904,6 +950,10 @@ pub fn routes(events: broadcast::Sender<ServerMsg>, downloads: PathBuf) -> axum:
             post(|Query(q): Query<PauseQuery>| async move { PAUSED.store(q.on, Ordering::Relaxed) }),
         )
         .route("/test/corrupt", post(|| async { CORRUPT_NEXT.store(true, Ordering::Relaxed) }))
+        .route(
+            "/test/slow-files",
+            post(|Query(q): Query<SlowQuery>| async move { FILE_DELAY_MS.store(q.ms, Ordering::Relaxed) }),
+        )
         .route(
             "/test/deaf",
             post(|Query(q): Query<PauseQuery>| async move { DEAF.store(q.on, Ordering::Relaxed) }),

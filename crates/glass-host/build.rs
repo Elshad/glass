@@ -4,6 +4,14 @@
 // the taskbar and Alt+Tab. Nothing to do elsewhere.
 fn main() {
     println!("cargo:rerun-if-changed=assets/glass.ico");
+    // macOS: the `glass` program isn't in an app bundle, so the reasons macOS shows when it
+    // asks for the microphone (a call with the person at the computer) are built into it.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=assets/Info.plist");
+        let plist = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("assets/Info.plist");
+        println!("cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__info_plist,{}", plist.display());
+        return;
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
