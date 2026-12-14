@@ -112,3 +112,30 @@ test('the wait for a first picture counts from when it was asked for', () => {
   s.repair(0);
   assert.equal(log.keyframes, 1);
 });
+
+test('a decoder that takes frames and gives no picture is replaced, and a keyframe asked for', () => {
+  setDecoderStep(0);
+  const { s, log } = setup();
+  s.decodeFrame(1, keyframe());
+  const stalled = s.decoder;
+  const fed = s.acks.values().next().value.at;
+  s.checkStall(fed + 1000);
+  assert.equal(s.decoder, stalled, 'still within the wait');
+  s.checkStall(fed + 2500);
+  assert.equal(s.decoder, undefined);
+  assert.equal(stalled.state, 'closed');
+  assert.equal(s.waitingForKeyframe, true);
+  assert.equal(log.keyframes, 1);
+  assert.ok(log.logs.includes('decoder error detail'));
+  s.decodeFrame(2, keyframe());
+  assert.ok(s.decoder && s.decoder !== stalled);
+});
+
+test('a decoder whose pictures come out is left alone', () => {
+  const { s } = setup();
+  s.decodeFrame(1, keyframe());
+  const fed = s.acks.values().next().value.at;
+  s.decoder.init.output({ timestamp: 1, close() {} });
+  s.checkStall(fed + 5000);
+  assert.ok(s.decoder);
+});

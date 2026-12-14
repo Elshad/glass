@@ -16,6 +16,10 @@ const HOLD_KEY_MS = 4000; // and for a keyframe that's still on its way
 const HOLD_FRAMES = 300;
 const FIRST_KEYFRAME_MS = 1000; // how long a new connection waits before asking for one
 const NACK_MAX_FRAGMENTS = 500; // fits a datagram
+// A decoder that takes frames and gives nothing back, with no error, for this long has
+// stalled (seen on Android after a new size's decoder). The host sends on as frames are
+// drawn, so nothing else would bring the picture back.
+const STALL_MS = 2000;
 
 // Safari's hardware decoder occasionally rejects valid frames (checksums match). If a
 // configuration fails repeatedly, every stream steps down to the next one.
@@ -435,6 +439,16 @@ export class VideoStream {
     return true;
   }
 
+  /** Called every few ms: a decoder holding the oldest frame this long counts as failed. */
+  checkStall(now = performance.now()) {
+    if (!this.decoder || this.env.paused?.()) return;
+    const oldest = this.acks.values().next().value;
+    if (!oldest || now - oldest.at < STALL_MS) return;
+    const decoder = this.decoder;
+    this.onDecodeError({ name: 'Stalled', message: `no picture for ${Math.round(now - oldest.at)} ms` });
+    try { decoder.close(); } catch {}
+  }
+
   onDecodeError(e) {
     const now = performance.now();
     ladder.failures = ladder.failures.filter((t) => now - t < LADDER_WINDOW_MS);
@@ -448,6 +462,7 @@ export class VideoStream {
     });
     this.currentSps = undefined;
     this.decoder = undefined;
+    this.acks.clear();
     this.requestKeyframe();
   }
 
