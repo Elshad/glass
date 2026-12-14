@@ -103,7 +103,8 @@ test('the access rules API is for the owner only', async () => {
 
 const dockerUp = (() => {
   try {
-    execFileSync('docker', ['info'], { stdio: 'ignore' });
+    // A Docker that's installed but not answering hangs here: give up, and skip.
+    execFileSync('docker', ['info'], { stdio: 'ignore', timeout: 10_000 });
     return true;
   } catch {
     return false;
