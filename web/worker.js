@@ -136,8 +136,11 @@ self.onmessage = async ({ data }) => {
     setInterval(() => datagramWriter?.write(ping(performance.now())).catch(() => {}), PING_INTERVAL_MS);
     setInterval(tick, 1000);
     setInterval(() => {
-      if (!nackOn || !visible) return;
-      for (let i = 0; i < streams.length && i < streamCount; i++) streams[i]?.repair(rttMs);
+      if (!visible) return;
+      for (let i = 0; i < streams.length && i < streamCount; i++) {
+        streams[i]?.checkStall();
+        if (nackOn) streams[i]?.repair(rttMs);
+      }
     }, NACK_TICK_MS);
     run();
   } else if (data.type === 'certHash') {
