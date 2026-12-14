@@ -2,6 +2,22 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## 0.24.0
+
+December 14, 2026
+
+### Displays
+
+- **Screens can sleep.** Glass kept the computer's screens on the whole time it ran, so they never slept or started the screensaver, even with nobody watching. Now only the computer stays awake (so you can still reach it), the screens sleep as usual, and they wake when you connect. While someone is viewing or recording, the screens stay on. To keep them on all the time, turn on Keep screens on (`glass config keep-screens-on on`, the Glass app or the admin page). Thanks to @j-edel.
+
+### Linux
+
+- **Fit this device works on X11.** On a desktop whose screen can be any size (Xorg's dummy driver, Xvfb, Xvnc: the usual setup on a headless server), the desktop takes your device's shape, turns with it, and goes back to its size when you leave. Screens that take no new sizes (xrdp's, a real monitor) say so. Thanks to @Elshad.
+
+### Viewer
+
+- **A stuck picture recovers.** If the device's video decoder stopped showing frames without reporting an error, the picture froze until you reconnected. After two seconds the viewer now starts a fresh decoder and asks for a new picture.
+
 ## 0.23.0
 
 December 12, 2026
