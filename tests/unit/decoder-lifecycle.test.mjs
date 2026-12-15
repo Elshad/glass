@@ -139,3 +139,70 @@ test('a decoder whose pictures come out is left alone', () => {
   s.checkStall(fed + 5000);
   assert.ok(s.decoder);
 });
+
+// Another size (a zoom), so another SPS.
+const KEY2 = Uint8Array.from(KEY, (b, i) => (i === 8 ? 0xad : b));
+const keyframe2 = () => ({ ...keyframe(), parts: [KEY2], checksum: fletcher16(KEY2), captureUs: 2 });
+
+test('frames a replaced decoder still had say nothing about the new one', () => {
+  setDecoderStep(0);
+  const { s, log } = setup();
+  s.decodeFrame(1, keyframe()); // never comes out: the next size replaces its decoder
+  s.decodeFrame(2, keyframe2());
+  const current = s.decoder;
+  current.init.output({ timestamp: 2, close() {} });
+  s.checkStall(performance.now() + 5000);
+  assert.equal(s.decoder, current);
+  assert.equal(log.keyframes, 0);
+  // Nor after the tab was hidden with a frame in the decoder.
+  s.decodeFrame(3, keyframe());
+  s.release();
+  assert.equal(s.acks.size, 0);
+});
+
+test('a frame the decoder skipped is no stall once a later one is drawn', () => {
+  setDecoderStep(0);
+  const { s } = setup();
+  s.decodeFrame(1, keyframe());
+  s.decodeFrame(2, { ...keyframe(), captureUs: 2 });
+  const { decoder } = s;
+  decoder.init.output({ timestamp: 2, close() {} });
+  s.checkStall(performance.now() + 5000);
+  assert.equal(s.decoder, decoder);
+});
+
+// A canvas that can lose the GPU, as an OffscreenCanvas does.
+const fakeCanvas = () => {
+  const canvas = new EventTarget();
+  canvas.getContext = () => ({ canvas, drawImage() {} });
+  return canvas;
+};
+
+test('a canvas that lost the GPU is replaced, once, and the new one gets a picture', () => {
+  const { s, log } = setup();
+  const lost = () => log.posts.filter((m) => m.type === 'canvasLost');
+  const old = fakeCanvas();
+  s.setCanvas(old);
+  assert.equal(log.keyframes, 0);
+  old.dispatchEvent(new Event('contextlost'));
+  assert.equal(lost().length, 0, 'not while the GPU is away');
+  old.dispatchEvent(new Event('contextrestored'));
+  old.dispatchEvent(new Event('contextrestored'));
+  assert.deepEqual(lost(), [{ type: 'canvasLost', stream: 0 }]);
+  assert.equal(s.ctx, undefined);
+  assert.equal(log.keyframes, 0, 'nothing to draw it on yet');
+  const fresh = fakeCanvas();
+  s.setCanvas(fresh);
+  assert.equal(s.ctx.canvas, fresh);
+  assert.equal(log.keyframes, 1);
+});
+
+test('a canvas whose GPU is never said to be back is replaced anyway', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { s, log } = setup();
+  const old = fakeCanvas();
+  s.setCanvas(old);
+  old.dispatchEvent(new Event('contextlost'));
+  t.mock.timers.tick(2500);
+  assert.equal(log.posts.filter((m) => m.type === 'canvasLost').length, 1);
+});

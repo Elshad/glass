@@ -2,6 +2,13 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## Unreleased
+
+### Viewer
+
+- **The picture comes back after the browser's graphics restart.** When Chrome on Android restarted its graphics process, the picture stayed frozen until you reloaded, though clicks still reached the computer. The viewer now draws on a fresh canvas.
+- **Zooming no longer makes a working video decoder look stuck.** Changing the picture's size could restart a healthy decoder two seconds later, and after a few times leave the viewer on slower software decoding.
+
 ## 0.24.0
 
 December 14, 2026

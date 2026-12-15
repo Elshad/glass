@@ -933,6 +933,31 @@ function videoFor(stream) {
   return videos[stream];
 }
 
+/** A canvas for `stream`, drawn by the worker, in place of the one it had. */
+function addCanvas(stream) {
+  const old = canvases[stream];
+  const canvas = document.createElement('canvas');
+  canvas.dataset.stream = String(stream);
+  canvas.style.order = String(stream);
+  canvas.tabIndex = -1;
+  if (old) {
+    // Same box until its first picture, so the layout (and a zoom) stays put.
+    canvas.width = old.width;
+    canvas.height = old.height;
+    canvas.className = old.className;
+    areaObserver.unobserve(old);
+    areas.delete(old);
+    old.replaceWith(canvas);
+  } else {
+    screens.append(canvas);
+  }
+  canvases[stream] = canvas;
+  input.observeCanvas(canvas);
+  areaObserver.observe(canvas);
+  const offscreen = canvas.transferControlToOffscreen();
+  worker.postMessage({ type: 'canvas', stream, canvas: offscreen }, [offscreen]);
+}
+
 function showStreams(count) {
   streamCount = count;
   if (rtpVideo) {
@@ -944,18 +969,7 @@ function showStreams(count) {
     return;
   }
   videos.forEach((v) => v.classList.add('hidden'));
-  while (canvases.length < count) {
-    const canvas = document.createElement('canvas');
-    canvas.dataset.stream = String(canvases.length);
-    canvas.style.order = String(canvases.length);
-    canvas.tabIndex = -1;
-    screens.append(canvas);
-    input.observeCanvas(canvas);
-    areaObserver.observe(canvas);
-    const offscreen = canvas.transferControlToOffscreen();
-    worker.postMessage({ type: 'canvas', stream: canvases.length, canvas: offscreen }, [offscreen]);
-    canvases.push(canvas);
-  }
+  while (canvases.length < count) addCanvas(canvases.length);
   canvases.forEach((c, i) => c.classList.toggle('hidden', i >= count));
   worker.postMessage({ type: 'streams', count });
 }
@@ -1003,6 +1017,9 @@ worker.onmessage = ({ data }) => {
     case 'codec':
       codec = data.codec;
       log('info', `decoder configured: ${codec}`);
+      break;
+    case 'canvasLost':
+      if (canvases[data.stream]) addCanvas(data.stream);
       break;
     case 'size':
       videoSizes[data.stream] = `${data.width}×${data.height}`;
