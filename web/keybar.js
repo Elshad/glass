@@ -15,14 +15,20 @@ const REPEAT_DELAY_MS = 400;
 const REPEAT_EVERY_MS = 60;
 // The visible area shrinks at least this much when an on-screen keyboard is up.
 const KEYBOARD_MIN_PX = 120;
+const BAR_GAP_PX = 6; // under the row of keys (its margin)
 
-export function createKeyBar({ keySink, screens, sendCombo, K, storage, watch }) {
+/**
+ * @param onKeyboard  told what the on-screen keyboard leaves visible ({ top, bottom }, page
+ *                    pixels) while it's up, and undefined once it's gone
+ */
+export function createKeyBar({ keySink, screens, sendCombo, K, storage, watch, onKeyboard = () => {} }) {
   const vv = window.visualViewport;
   let auto = storage((s) => s.getItem(AUTO_KEY)) !== '0';
   let canInput = false;
   let hostTells = true; // the computer can say when a text field has the focus (not Linux)
   let opened = false; // this brought the keyboard up (so it puts it away too)
   let baseline = vv?.height ?? innerHeight; // the visible height with no keyboard
+  let pageHeight = innerHeight; // and the page's own
 
   const focused = () => document.activeElement === keySink;
   const armed = () => auto && canInput && hostTells;
@@ -112,11 +118,17 @@ export function createKeyBar({ keySink, screens, sendCombo, K, storage, watch })
     frame = 0;
     if (vv && (!focused() || quiet())) baseline = vv.height;
     const up = keyboardUp();
+    // Some browsers shrink the page for the keyboard: the picture keeps its size, and slides.
+    if (!up) pageHeight = innerHeight;
+    screens.style.height = up && innerHeight < pageHeight ? `${pageHeight}px` : '';
     bar.classList.toggle('hidden', !up);
     if (up) {
       hideChip();
       // Above the keyboard: the layout viewport's bottom is behind it.
       bar.style.bottom = `${Math.max(0, innerHeight - vv.height - vv.offsetTop)}px`;
+      onKeyboard({ top: vv.offsetTop, bottom: vv.offsetTop + vv.height - bar.offsetHeight - BAR_GAP_PX });
+    } else {
+      onKeyboard(undefined);
     }
   }
   const schedule = () => { if (!frame) frame = requestAnimationFrame(place); };

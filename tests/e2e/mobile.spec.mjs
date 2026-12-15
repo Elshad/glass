@@ -332,3 +332,85 @@ for (const keyCode of [37, 229]) {
     await expect.poll(async () => (await host.input('keyup')).events.map((e) => e.keycode)).toContain(left);
   });
 }
+
+/** A phone whose on-screen keyboard the test opens (`keyboard(px)`) and closes (`keyboard(0)`). */
+async function phoneWithKeyboard(browser, host, trackpad = false) {
+  const page = await (await browser.newContext({ ...phone, userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36' })).newPage();
+  await page.addInitScript((trackpad) => {
+    localStorage.setItem('glass.trackpad', trackpad ? '1' : '0');
+    const vv = new EventTarget();
+    Object.assign(vv, { width: innerWidth, height: innerHeight, offsetTop: 0, offsetLeft: 0, scale: 1 });
+    Object.defineProperty(window, 'visualViewport', { value: vv });
+    window.keyboard = (px) => {
+      const sink = document.getElementById('keys');
+      if (px) { sink.inputMode = ''; sink.focus(); } else sink.blur();
+      vv.height = innerHeight - px;
+      vv.dispatchEvent(new Event('resize'));
+    };
+  }, trackpad);
+  await page.goto(host.url());
+  await expectVideo(page);
+  return page;
+}
+const pictureTop = (page) => page.evaluate(() => document.getElementById('screens').getBoundingClientRect().top);
+
+it('the on-screen keyboard slides what was tapped into view, and back when it closes', async ({ browser, host }) => {
+  const page = await phoneWithKeyboard(browser, host);
+  // Low on the screen: behind a 400 px keyboard.
+  await fingers(page, [{ type: 'pointerdown', x: 100, y: 600 }, { type: 'pointerup', x: 100, y: 600 }]);
+  await page.evaluate(() => window.keyboard(400));
+  await expect.poll(async () => 600 + (await pictureTop(page))).toBeLessThan(844 - 400 - 48);
+  expect(600 + (await pictureTop(page))).toBeGreaterThan(48);
+  // A tap still lands on what's under the finger.
+  await page.waitForTimeout(400);
+  await host.clearInput();
+  await fingers(page, [{ type: 'pointerdown', x: 100, y: 600 }, { type: 'pointerup', x: 100, y: 600 }]);
+  const moved = (await host.input('move')).events.at(-1);
+  await page.evaluate(() => window.keyboard(0));
+  await expect.poll(() => pictureTop(page)).toBe(0);
+  await page.waitForTimeout(400);
+  await host.clearInput();
+  await fingers(page, [{ type: 'pointerdown', x: 100, y: 600 }, { type: 'pointerup', x: 100, y: 600 }]);
+  const same = (await host.input('move')).events.at(-1);
+  expect(moved.y).toBeCloseTo(same.y, 2);
+});
+
+it('the on-screen keyboard leaves the picture alone when what was tapped stays in view', async ({ browser, host }) => {
+  const page = await phoneWithKeyboard(browser, host);
+  await fingers(page, [{ type: 'pointerdown', x: 100, y: 200 }, { type: 'pointerup', x: 100, y: 200 }]);
+  await page.evaluate(() => window.keyboard(400));
+  await expect(page.locator('#key-bar')).toBeVisible();
+  await page.waitForTimeout(400);
+  expect(await pictureTop(page)).toBe(0);
+});
+
+it('trackpad mode: the keyboard keeps the cursor in view, and the view follows it', async ({ browser, host }) => {
+  const page = await phoneWithKeyboard(browser, host, true);
+  const cursorY = () => page.evaluate(() => document.getElementById('tp-cursor').getBoundingClientRect().top);
+  expect(await cursorY()).toBeGreaterThan(400); // the middle of the screen
+  await page.evaluate(() => window.keyboard(400));
+  await expect.poll(cursorY).toBeLessThan(844 - 400 - 48);
+  await page.waitForTimeout(400);
+  // Down to the picture's bottom edge: still above the keys.
+  const drag = [{ type: 'pointerdown', x: 100, y: 450 }];
+  for (let i = 1; i <= 12; i++) drag.push({ wait: 16 }, { type: 'pointermove', x: 100, y: 450 + i * 25 });
+  await fingers(page, [...drag, { type: 'pointerup', x: 100, y: 750 }]);
+  expect(await cursorY()).toBeLessThan(844 - 400 - 48);
+  await page.evaluate(() => window.keyboard(0));
+  await expect.poll(() => pictureTop(page)).toBe(0);
+});
+
+it('a browser that shrinks the page for the keyboard does not squeeze the picture', async ({ browser, host }) => {
+  const page = await phoneWithKeyboard(browser, host);
+  const pictureHeight = () => page.evaluate(() => document.getElementById('screens').clientHeight);
+  await fingers(page, [{ type: 'pointerdown', x: 100, y: 600 }, { type: 'pointerup', x: 100, y: 600 }]);
+  await page.evaluate(() => { const k = document.getElementById('keys'); k.inputMode = ''; k.focus(); });
+  await page.setViewportSize({ width: 390, height: 444 });
+  await page.evaluate(() => window.keyboard(0.001)); // the page is all that's visible
+  await expect.poll(pictureHeight).toBe(844);
+  await expect.poll(async () => 600 + (await pictureTop(page))).toBeLessThan(444 - 48);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => window.keyboard(0));
+  await expect.poll(() => pictureTop(page)).toBe(0);
+  expect(await page.evaluate(() => document.getElementById('screens').style.height)).toBe('');
+});

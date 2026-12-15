@@ -6,6 +6,7 @@ What changed in each release of Glass. `glass update` (or the Glass app) install
 
 ### Viewer
 
+- **The on-screen keyboard no longer hides what you're typing in.** On a phone or tablet the page jumped and cut the picture off. Now the picture slides up until the spot you tapped (or the trackpad cursor) is above the keyboard, and back when it closes. With the keyboard up you can still zoom and pan to any part of it.
 - **The picture comes back after the browser's graphics restart.** When Chrome on Android restarted its graphics process, the picture stayed frozen until you reloaded, though clicks still reached the computer. The viewer now draws on a fresh canvas.
 - **Zooming no longer makes a working video decoder look stuck.** Changing the picture's size could restart a healthy decoder two seconds later, and after a few times leave the viewer on slower software decoding.
 
