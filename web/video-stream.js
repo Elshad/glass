@@ -20,6 +20,8 @@ const NACK_MAX_FRAGMENTS = 500; // fits a datagram
 // stalled (seen on Android after a new size's decoder). The host sends on as frames are
 // drawn, so nothing else would bring the picture back.
 const STALL_MS = 2000;
+// How long a canvas that lost the GPU waits to hear it's back before it's replaced anyway.
+const CANVAS_BACK_MS = 2000;
 
 // Safari's hardware decoder occasionally rejects valid frames (checksums match). If a
 // configuration fails repeatedly, every stream steps down to the next one.
@@ -114,6 +116,31 @@ export class VideoStream {
       this.colorSpace = 'srgb';
       this.ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
     }
+    this.watchCanvas(canvas);
+    if (!this.canvasLost) return;
+    // In place of one that was lost: a still screen would send nothing to draw on it.
+    this.canvasLost = false;
+    this.requestKeyframe();
+  }
+
+  /**
+   * When the browser's GPU process dies, Chrome on Android gives the canvas its context back
+   * but never shows what's drawn on it again: frames go on being decoded, drawn and
+   * acknowledged behind a frozen picture (#290). Only a new canvas shows, so ask for one.
+   */
+  watchCanvas(canvas) {
+    let timer;
+    const replace = () => {
+      clearTimeout(timer);
+      if (this.ctx?.canvas !== canvas) return; // it has been already
+      this.ctx = undefined;
+      this.dropLossless(); // what it held is gone too
+      this.env.log('warn', 'canvas lost: asking for a new one', { stream: this.index });
+      this.env.post({ type: 'canvasLost', stream: this.index });
+      this.canvasLost = true;
+    };
+    canvas.addEventListener?.('contextlost', () => { timer = setTimeout(replace, CANVAS_BACK_MS); });
+    canvas.addEventListener?.('contextrestored', replace);
   }
 
   /** New session: frame ids restart, so forget reassembly state. */
@@ -176,6 +203,7 @@ export class VideoStream {
   release() {
     try { this.decoder?.close(); } catch {}
     this.decoder = undefined;
+    this.acks.clear();
     this.currentSps = undefined;
     this.reset();
   }
@@ -421,6 +449,8 @@ export class VideoStream {
     this.currentSps = spsKey;
 
     try { this.decoder?.close(); } catch {}
+    // What it still had won't come out: not the new one's to answer for (checkStall).
+    this.acks.clear();
     this.hevc = hevc;
     this.codec = hevc ? hevcCodec(sps) : `avc1.${hex(sps[1])}${hex(sps[2])}${hex(sps[3])}`;
     // Late word from a decoder that has been replaced says nothing about this one.
@@ -516,7 +546,11 @@ export class VideoStream {
     // (instead of queuing), and sets the bitrate by how long frames take to get here.
     const ack = this.acks.get(videoFrame.timestamp);
     if (ack !== undefined) {
-      this.acks.delete(videoFrame.timestamp);
+      // Pictures come out in order: any before this one were skipped.
+      for (const at of this.acks.keys()) {
+        this.acks.delete(at);
+        if (at === videoFrame.timestamp) break;
+      }
       // With how long decoding and drawing took: the host doesn't count that against the link.
       this.env.ack?.(this.index, ack.id, performance.now() - ack.at);
     }
