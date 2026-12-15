@@ -38,7 +38,7 @@
   // AgentLens session recordings (opt-in per site in the dashboard, masked, sampled): stored here, played back there.
   "r2_buckets": [{ "binding": "RECORDINGS", "bucket_name": "agentlens-recordings" }],
   // Edge tests: the collector reads this site's running copy tests from the AgentLens dashboard (public endpoint).
-  "vars": { "AL_DASHBOARD": "https://agentlens-dashboard.ntarasiuk.workers.dev" },
+  "vars": { "AL_DASHBOARD": "https://app.asktraffic.ai" },
   "routes": [{ "pattern": "glassdesk.dev", "custom_domain": true }],
   "workers_dev": true,
   "observability": { "enabled": true }
