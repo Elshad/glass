@@ -31,9 +31,9 @@ test.describe('apps', () => {
     await expect.poll(() => streamsAt(page, '480×320'), { timeout: 15_000 }).toBe(1);
     await expect.poll(() => streamsAt(page, '640×360')).toBe(0);
 
-    // The window is checked, and not listed as a display.
+    // The window is marked as the one shown, and not listed as a display.
     await toolbarClick(page, 'btn-displays');
-    await expect(panel.locator('[role^="menuitem"][aria-checked="true"]', { hasText: 'Notes' })).toBeVisible();
+    await expect(panel.locator('[role^="menuitem"][aria-current="true"]', { hasText: 'Notes' })).toBeVisible();
     await expect(panel.locator('[role^="menuitem"]', { hasText: /^(Left|Right|All) display/ })).toHaveCount(3);
     await page.keyboard.press('Escape');
 

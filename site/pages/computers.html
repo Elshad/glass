@@ -401,7 +401,7 @@
       }
       showApps();
       if (!account) {
-        $('account-note').textContent = 'Sign in with a passkey to see your computers on every device: it syncs through iCloud Keychain, Google Password Manager or your password manager. No email, no password.';
+        say('account-note', 'Sign in with a passkey to see your computers on every device. It\'s kept by iCloud Keychain, Google Password Manager or a password manager such as Bitwarden (free, also on Linux). No email, no password. You don\'t need an account to use Glass: run `glass link` on your computer and open the link it prints on your other device.');
         $('account-actions').replaceChildren(
           button('Sign in', signIn, 'primary'),
           button('Create an account', createPasskey),
