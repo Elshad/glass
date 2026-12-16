@@ -25,6 +25,8 @@ const EDGE = 0.01;
 const MAX_ZOOM = 5;
 /** How long the view takes to ease to where an agent acts. */
 const FOLLOW_MS = 420;
+const KEYBOARD_MS = 260; // the view making room for an on-screen keyboard
+const KEYBOARD_MARGIN_PX = 48; // what is typed in stays this far from the edges of what is visible
 // A two-finger gesture becomes a pinch once the finger spread changes this much.
 const PINCH_THRESHOLD = 0.08;
 const PASTE_FALLBACK_MS = 150;
@@ -303,6 +305,7 @@ export function attachInput({
     try { canvas.setPointerCapture(e.pointerId); } catch {}
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (touches.size === 1) {
+      tapped = fromClient({ x: e.clientX, y: e.clientY });
       sendMove(e.clientX, e.clientY, canvas);
       gesture = { canvas, startX: e.clientX, startY: e.clientY, pressed: false, scrolling: false, done: false };
       gesture.pressTimer = setTimeout(() => {
@@ -336,6 +339,45 @@ export function attachInput({
 
   const zoom = { s: 1, x: 0, y: 0 };
 
+  // While an on-screen keyboard is up: the part of the page it leaves visible, { top, bottom }.
+  // The picture can then go higher than its own edge, so any of it can be seen above the keys.
+  let visible;
+  let tapped; // where the last touch landed, in unzoomed coordinates: the field being typed in
+  let lifted; // { from, to }: the view before the keyboard moved it, and where that put it
+
+  /** `y` kept so the picture covers what's visible. */
+  function clampY(y, s = zoom.s) {
+    const h = screens.clientHeight;
+    return Math.min(visible ? visible.top : 0, Math.max(Math.min(h, visible?.bottom ?? h) - h * s, y));
+  }
+
+  /**
+   * The on-screen keyboard came up (or changed size), leaving `area` visible, or went away
+   * (undefined). Up: what was tapped slides into view if it isn't. Away: the view goes back,
+   * unless it has been moved since.
+   */
+  function setVisible(area) {
+    if (area?.top === visible?.top && area?.bottom === visible?.bottom) return;
+    visible = area;
+    const untouched = lifted && zoom.s === lifted.to.s && zoom.x === lifted.to.x && zoom.y === lifted.to.y;
+    if (!area) {
+      const to = untouched ? lifted.from : { ...zoom, y: clampY(zoom.y) };
+      lifted = undefined;
+      if (to.y !== zoom.y) easeTo(to, KEYBOARD_MS);
+      return;
+    }
+    const first = areasNow()[0];
+    const at = trackpad && !Number.isNaN(cursor.y) ? cursor : tapped ?? (first && { y: first.y + first.h / 2 });
+    if (!at) return;
+    const y = zoom.y + at.y * zoom.s;
+    const room = area.bottom - area.top;
+    const margin = Math.min(KEYBOARD_MARGIN_PX, room * 0.25);
+    if (y >= area.top + margin && y <= area.bottom - margin) return;
+    const to = { ...zoom, y: clampY(area.top + room * 0.6 - at.y * zoom.s) };
+    lifted = { from: untouched ? lifted.from : { ...zoom }, to };
+    if (to.y !== zoom.y) easeTo(to, KEYBOARD_MS);
+  }
+
   function spread() {
     const [a, b] = [...touches.values()];
     return b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
@@ -349,16 +391,15 @@ export function attachInput({
     const px = (start.c.x - start.zoom.x) / start.zoom.s;
     const py = (start.c.y - start.zoom.y) / start.zoom.s;
     const w = screens.clientWidth;
-    const h = screens.clientHeight;
     // Keep the screens covering the viewport: no panning past the edges.
     zoom.s = s;
     zoom.x = Math.min(0, Math.max(w - w * s, c.x - px * s));
-    zoom.y = Math.min(0, Math.max(h - h * s, c.y - py * s));
+    zoom.y = clampY(c.y - py * s, s);
     applyZoom();
   }
 
   function applyZoom() {
-    screens.style.transform = zoom.s === 1 ? '' : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`;
+    screens.style.transform = zoom.s === 1 && !zoom.y ? '' : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`;
     rects.clear();
     onZoom?.(zoom.s);
     drawCursor();
@@ -367,7 +408,8 @@ export function attachInput({
   function resetZoom() {
     userZoomed = performance.now();
     screens.style.transition = '';
-    Object.assign(zoom, { s: 1, x: 0, y: 0 });
+    // With the keyboard up, what's being typed in stays in view.
+    Object.assign(zoom, { s: 1, x: 0, y: visible ? clampY(zoom.y, 1) : 0 });
     applyZoom();
   }
 
@@ -405,7 +447,7 @@ export function attachInput({
     }
     const p = fromClient(c);
     const x = Math.min(0, Math.max(w - w * s, w / 2 - p.x * s));
-    const y = Math.min(0, Math.max(h - h * s, h / 2 - p.y * s));
+    const y = clampY(h / 2 - p.y * s, s);
     return easeTo({ s, x, y });
   }
 
@@ -530,18 +572,19 @@ export function attachInput({
 
   /** Zoomed in: pan so the cursor stays comfortably inside the view. */
   function follow() {
-    if (zoom.s <= 1) return;
+    if (zoom.s <= 1 && !visible) return;
     const w = screens.clientWidth;
-    const h = screens.clientHeight;
-    const m = Math.min(90, w * 0.18, h * 0.18);
+    const top = visible?.top ?? 0;
+    const bottom = visible?.bottom ?? screens.clientHeight;
+    const m = Math.min(90, w * 0.18, (bottom - top) * 0.18);
     const c = toClient(cursor);
     let { x, y } = zoom;
     if (c.x < m) x += m - c.x;
     else if (c.x > w - m) x -= c.x - (w - m);
-    if (c.y < m) y += m - c.y;
-    else if (c.y > h - m) y -= c.y - (h - m);
+    if (c.y < top + m) y += top + m - c.y;
+    else if (c.y > bottom - m) y -= c.y - (bottom - m);
     x = Math.min(0, Math.max(w - w * zoom.s, x));
-    y = Math.min(0, Math.max(h - h * zoom.s, y));
+    y = clampY(y);
     if (x !== zoom.x || y !== zoom.y) {
       screens.style.transition = '';
       zoom.x = x;
@@ -961,6 +1004,7 @@ export function attachInput({
     focusKeys,
     resetZoom,
     focusOn,
+    setVisible,
     /** Back to the whole picture, gently (after following an agent). */
     easeOut: () => (zoom.s === 1 ? 0 : easeTo({ s: 1, x: 0, y: 0 })),
     /** When this person last zoomed or panned themselves (performance.now()). */

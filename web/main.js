@@ -471,7 +471,7 @@ function setLowData(on) {
   log('info', `low data ${on ? 'on' : 'off'}`);
 }
 
-const keyBar = mobile ? createKeyBar({ keySink: document.getElementById('keys'), screens, sendCombo: (keys) => input.sendCombo(keys), K, storage, watch: (on) => control({ t: 'watchTextFocus', on }) }) : null;
+const keyBar = mobile ? createKeyBar({ keySink: document.getElementById('keys'), screens, sendCombo: (keys) => input.sendCombo(keys), K, storage, watch: (on) => control({ t: 'watchTextFocus', on }), onKeyboard: (area) => input.setVisible(area) }) : null;
 
 const ui = createUI({
   onOpenMachines: loadMachines,

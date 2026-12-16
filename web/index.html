@@ -119,7 +119,8 @@
     #edges footer button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
     /* Holds keyboard focus; on iPad, focusing it brings up the on-screen keyboard. */
     #keys {
-      position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0;
+      /* At the top: a browser scrolls the page to show a focused field above the keyboard. */
+      position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0;
       font-size: 16px; border: 0; padding: 0; resize: none; pointer-events: none;
     }
 
