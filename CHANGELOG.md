@@ -4,6 +4,10 @@ What changed in each release of Glass. `glass update` (or the Glass app) install
 
 ## Unreleased
 
+### Mac
+
+- **An update no longer leaves Glass stopped.** macOS could refuse to start the new version, and the updater still said it was running. It now checks that Glass came back, registers the service again if it didn't, and says so if that fails. This is in the installer, so updating from any version gets it.
+
 ### Viewer
 
 - **Screen readers say which app window is showing.** In the displays menu's Apps list it was only highlighted.
