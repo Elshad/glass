@@ -51,6 +51,13 @@ function itemText(el, label, meta, { kbd = false } = {}) {
 }
 const closeMenuOf = (el) => el.closest('ui-menu')?.api.close();
 
+/** The row for what's on screen now: highlighted, and said by screen readers. */
+function markCurrent(el, on) {
+  el.classList.toggle('current', on);
+  if (on) el.setAttribute('aria-current', 'true');
+  else el.removeAttribute('aria-current');
+}
+
 export function menuItem(label, meta, onSelect, { disabled = false, close = true, danger = false } = {}) {
   const el = itemText(document.createElement('ui-menu-item'), label, meta);
   if (disabled) el.setAttribute('disabled', '');
@@ -654,7 +661,7 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
         const windowItem = (w, label, meta, icon = iconOf(w)) => {
           const el = withIcon(menuItem(label, clip(meta), () => pick(w.id)), icon);
           el.title = `${w.app} — ${w.title}`;
-          el.classList.toggle('current', w.id === current);
+          markCurrent(el, w.id === current);
           return el;
         };
         items.push(menuHeading('Apps · show one window on its own'));
@@ -667,7 +674,7 @@ export function createUI({ onOpenMachines, onSelectMachine, onWakeMachine = () =
           const sub = document.createElement('ui-menu-sub');
           sub.classList.add('app-windows');
           const trigger = withIcon(itemText(document.createElement('ui-menu-sub-trigger'), first.app, `${wins.length} windows ›`), iconOf(first));
-          trigger.classList.toggle('current', wins.some((w) => w.id === current));
+          markCurrent(trigger, wins.some((w) => w.id === current));
           const content = document.createElement('ui-menu-sub-content');
           content.className = 'panel glass app-windows-list';
           // The app's icon is on the row that opened this; here the windows' titles.

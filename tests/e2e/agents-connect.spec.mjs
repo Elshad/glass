@@ -82,7 +82,10 @@ it('an agent signs in by number matching, uses the computer, and refreshes; a st
     client_id_metadata_document_supported: true,
     revocation_endpoint: `${host.base}/oauth/revoke`,
   });
-  expect(meta.grant_types_supported).toEqual(['authorization_code', 'refresh_token', 'client_credentials']);
+  expect(meta.grant_types_supported).toEqual([
+    'authorization_code', 'refresh_token', 'client_credentials',
+    'urn:glass:params:oauth:grant-type:agent-link', 'urn:glass:params:oauth:grant-type:account-passkey',
+  ]);
 
   const client = await register(host, { client_name: 'Test agent', redirect_uris: [REDIRECT], token_endpoint_auth_method: 'none' });
   expect(client.client_secret).toBeUndefined();
@@ -204,7 +207,7 @@ it('on an owner device it is one tap; a view-only agent can look but not touch, 
     expect(t.body.scope).toBe('computer:view');
 
     const names = (await mcp(host, t.body.access_token, 'tools/list')).body.result.tools.map((x) => x.name);
-    expect(names.sort()).toEqual(['list_displays', 'record', 'screenshot', 'snapshot', 'wait_for_change']);
+    expect(names.sort()).toEqual(['list_apps', 'list_displays', 'record', 'screenshot', 'snapshot', 'wait_for_change']);
     // Asking to touch: step-up, the MCP way.
     const click = await mcp(host, t.body.access_token, 'tools/call', { name: 'click', arguments: { x: 1, y: 1 } });
     expect(click.status).toBe(403);

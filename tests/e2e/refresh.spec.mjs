@@ -1,5 +1,5 @@
-// Smooth motion: a viewer on a fast screen (120 Hz) gets more frames; the slowest viewer
-// sets the pace, since every viewer shares the stream.
+// Smooth motion: a viewer on a fast screen (120 Hz) gets more frames. Every viewer
+// shares the stream, so the fastest one sets the pace (crates/glass-host/src/refresh.rs).
 
 import { Host, expectVideo, stats, test, expect, toolbarClick } from './harness.mjs';
 
@@ -26,7 +26,7 @@ async function fastScreen(page) {
 
 const fps = async (page) => (await stats(page)).fps;
 
-it('a 120 Hz screen gets more frames, until a 60 Hz viewer joins or it opts out', async ({ browser, host }) => {
+it('a 120 Hz screen gets more frames, even with a 60 Hz viewer there, unless it opts out', async ({ browser, host }) => {
   test.setTimeout(90_000);
   const fast = await (await browser.newContext()).newPage();
   await fastScreen(fast);
@@ -43,11 +43,14 @@ it('a 120 Hz screen gets more frames, until a 60 Hz viewer joins or it opts out'
   await item.click();
   await expect.poll(() => fps(fast), { timeout: 20_000 }).toBeGreaterThan(85);
 
-  // A viewer on an ordinary screen: everyone gets 60 (the stream is shared).
+  // A viewer on an ordinary screen doesn't slow it down.
   const slow = await (await browser.newContext()).newPage();
   await slow.goto(host.url());
   await expectVideo(slow);
-  await expect.poll(() => fps(fast), { timeout: 20_000 }).toBeLessThan(66);
-  await slow.close();
+  await slow.waitForTimeout(3000); // the pace would have changed, and shown, by now
   await expect.poll(() => fps(fast), { timeout: 20_000 }).toBeGreaterThan(85);
+
+  // The fast one gone, the ordinary one gets its 60.
+  await fast.close();
+  await expect.poll(() => fps(slow), { timeout: 20_000 }).toBeLessThan(66);
 });

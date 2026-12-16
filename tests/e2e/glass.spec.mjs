@@ -770,18 +770,19 @@ test.describe('resilience', () => {
     expect(host.clientLog('decoder error detail')).toHaveLength(0);
   });
 
-  it('a few lost frames recover without cutting the bitrate, and a quiet stream does not climb', async ({ page, host }) => {
+  it('a few lost frames recover, and a quiet stream climbs only so far', async ({ page, host }) => {
     await open(page, host);
     const bps = async () => (await host.get('/test/bitrate')).bps;
-    const before = await bps();
     await host.post('/test/drop?frames=4');
     // This viewer acknowledges frames, so its rate follows the queue (ack_rate tests in
     // flow.rs): isolated loss isn't congestion. What it needs is the picture going again.
     await expect.poll(async () => (await stats(page)).fps, { timeout: 5_000 }).toBeGreaterThan(10);
     await expect(page.locator('#hud')).toContainText('target');
-    // The test pattern uses a sliver of its allowance: no evidence the link could take more.
+    // The test pattern uses a sliver of its allowance: no evidence the link could take much
+    // more, so it's raised gently, to 12 Mbps at most (UNUSED_PROBE_BPS in rate.rs).
     await page.waitForTimeout(4000);
-    expect(await bps()).toBeLessThanOrEqual(before);
+    // (Not compared with the rate before: on a busy machine, late acknowledgements cut it.)
+    expect(await bps()).toBeLessThanOrEqual(12_000_000);
   });
 
   it('never decodes a corrupted frame', async ({ page, host }) => {

@@ -2,6 +2,12 @@
 
 What changed in each release of Glass. `glass update` (or the Glass app) installs the newest; every build is on [GitHub Releases](https://github.com/Ntarasiuk/glass/releases).
 
+## Unreleased
+
+### Viewer
+
+- **Screen readers say which app window is showing.** In the displays menu's Apps list it was only highlighted.
+
 ## 0.24.1
 
 December 15, 2026

@@ -26,6 +26,8 @@ if [ "$only" = all ] || [ "$only" = e2e ]; then
   # The `ci` profile (Cargo.toml) is optimized like release but builds in seconds; with
   # incremental compilation on, an edit rebuilds in about 3 s (release: about 2 min).
   CARGO_INCREMENTAL=1 cargo build --profile ci -p glass-host
+  # remote.spec.mjs builds and serves the site.
+  (cd site && npm ci --silent)
   (cd tests/e2e && npm ci --silent && GLASS_BIN="$PWD/../../target/ci/glass-host" npx playwright test)
 fi
 if [ "$only" = all ] || [ "$only" = site ]; then
