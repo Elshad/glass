@@ -155,6 +155,13 @@ struct Args {
     /// Target bitrate in Mbps.
     #[arg(long, default_value_t = 30)]
     mbps: i32,
+    /// How much may wait to be sent to each viewer: a size (`128K`, `512K`, `1M`; on a
+    /// link that slows down, what waits is old video, and pings and clicks wait behind
+    /// it), or `auto`: about 0.3 s of what QUIC can send to that viewer now, so the queue
+    /// follows the link.
+    /// GLASS_SEND_QUEUE sets it too.
+    #[arg(long, env = "GLASS_SEND_QUEUE", default_value = "1M", value_name = "auto|SIZE")]
+    send_queue: flow::SendQueue,
     /// Output scale relative to the display's native pixel size.
     #[arg(long, default_value_t = 1.0)]
     scale: f64,
@@ -1780,6 +1787,8 @@ async fn run_host(args: Args) -> Result<()> {
         });
     }
     info!("open {url}#t={token}");
+    flow::set_send_queue(args.send_queue);
+    info!("send queue per viewer: {}", args.send_queue);
     server::run(
         shared,
         paths.web_dir,
