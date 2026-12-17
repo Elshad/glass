@@ -162,6 +162,12 @@ struct Args {
     /// GLASS_SEND_QUEUE sets it too.
     #[arg(long, env = "GLASS_SEND_QUEUE", default_value = "1M", value_name = "auto|SIZE")]
     send_queue: flow::SendQueue,
+    /// How QUIC paces what it sends to each viewer: `cubic` slows down for every loss, so
+    /// a lossy link (Wi-Fi far away: a few % lost) gets far less than it could carry; `bbr`
+    /// goes by the rate that actually arrives and the round trip, and a little random loss
+    /// barely slows it. GLASS_CONGESTION sets it too.
+    #[arg(long, env = "GLASS_CONGESTION", value_enum, default_value_t = server::Congestion::Cubic)]
+    congestion: server::Congestion,
     /// Output scale relative to the display's native pixel size.
     #[arg(long, default_value_t = 1.0)]
     scale: f64,
@@ -1788,6 +1794,8 @@ async fn run_host(args: Args) -> Result<()> {
     }
     info!("open {url}#t={token}");
     flow::set_send_queue(args.send_queue);
+    server::set_congestion(args.congestion);
+    info!("congestion control: {:?}", args.congestion);
     info!("send queue per viewer: {}", args.send_queue);
     server::run(
         shared,

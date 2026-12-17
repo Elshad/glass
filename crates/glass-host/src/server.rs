@@ -406,9 +406,18 @@ fn wt_server_config(
     // QUIC grows its window one round trip at a time from about 12 KB: on a phone's 300 ms,
     // that alone takes a second to carry the first picture.
     let mut transport = wtransport::config::QuicTransportConfig::default();
-    let mut cubic = wtransport::quinn::congestion::CubicConfig::default();
-    cubic.initial_window(QUIC_INITIAL_WINDOW);
-    transport.congestion_controller_factory(Arc::new(cubic));
+    match congestion() {
+        Congestion::Cubic => {
+            let mut cubic = wtransport::quinn::congestion::CubicConfig::default();
+            cubic.initial_window(QUIC_INITIAL_WINDOW);
+            transport.congestion_controller_factory(Arc::new(cubic));
+        }
+        Congestion::Bbr => {
+            let mut bbr = wtransport::quinn::congestion::BbrConfig::default();
+            bbr.initial_window(QUIC_INITIAL_WINDOW);
+            transport.congestion_controller_factory(Arc::new(bbr));
+        }
+    }
     // No growing packets: on cellular it would lose the large ones, then shrink back, and the
     // fragments of a keyframe already sent could then never be sent again ("too large").
     transport.mtu_discovery_config(None);
@@ -3869,6 +3878,26 @@ pub fn bridge_congestion(dropped_frames: u32) {
 const NOW_PLAYING_AFTER: Duration = Duration::from_secs(3);
 /// About a first picture's worth, sent evenly over the first round trip (quinn paces it).
 const QUIC_INITIAL_WINDOW: u64 = 128 * 1024;
+
+/// QUIC's congestion control for viewers (`--congestion`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum Congestion {
+    /// Slows down for every loss (QUIC's usual).
+    #[default]
+    Cubic,
+    /// Goes by the delivery rate and round trip: random loss barely slows it.
+    Bbr,
+}
+
+static CONGESTION: std::sync::OnceLock<Congestion> = std::sync::OnceLock::new();
+
+pub fn set_congestion(c: Congestion) {
+    let _ = CONGESTION.set(c);
+}
+
+fn congestion() -> Congestion {
+    CONGESTION.get().copied().unwrap_or_default()
+}
 /// Where a viewer of unknown link starts; it climbs fast from here (`rate`).
 const CAUTIOUS_START_BPS: u32 = 2_000_000;
 /// Further than a LAN or nearby Wi-Fi: maybe cellular.
