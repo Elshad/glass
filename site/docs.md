@@ -72,6 +72,18 @@ The installer:
 
 Running the same command again updates Glass in place (it says which version it updated from), restarts the background service, and skips the setup guide if Glass is already set up. Settings and macOS permissions carry over.
 
+### With Homebrew (Mac)
+
+```sh
+brew install --cask ntarasiuk/tap/glass
+glass setup
+```
+
+It's the same Glass in the same place (`~/.glass`), so `glass update` and the app's update button work as usual, and so does `brew upgrade --cask --greedy glass`. For the Glass app in `~/Applications`, run `glass app --install`.
+
+- **Already installed with curl?** `brew install --cask --force ntarasiuk/tap/glass` lets Homebrew take over. Settings and permissions are kept.
+- **To remove it:** `glass uninstall`, then `brew uninstall --cask glass`. Add `--zap` to delete its settings too.
+
 ## The Glass app (macOS and Windows)
 
 Open **Glass** from Applications or Spotlight, or choose **Open Glass…** from the menu bar icon. On Windows, open **Glass** from the Start menu or the tray icon. It does everything the `glass` command does, in a window:

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Ships the version in Cargo.toml: tags it, waits for the Release workflow to publish it on
 # GitHub, then deploys glassdesk.dev with wrangler (your own `wrangler login`) so the
-# installer, downloads and in-app updates serve it. Run from main once the release PR merged.
+# installer, downloads and in-app updates serve it, and updates the Homebrew cask.
+# Run from main once the release PR merged.
 #   scripts/release.sh            tag, wait, deploy
 #   scripts/release.sh deploy     just the deploy (the GitHub release already exists)
 set -eu
@@ -50,10 +51,13 @@ trap 'git worktree remove --force "$tree"' EXIT
 (cd "$tree/site" && npm ci --no-audit --no-fund && npm run deploy)
 
 # Live: the update check and the installer must see the new version.
+served=
 for _ in $(seq 12); do
   live=$(curl -fsS "https://glassdesk.dev/version.json?$(date +%s)" | sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p')
-  [ "$live" = "$version" ] && { echo "glassdesk.dev serves $version."; exit 0; }
+  [ "$live" = "$version" ] && { echo "glassdesk.dev serves $version."; served=1; break; }
   sleep 5
 done
-echo "glassdesk.dev still serves ${live:-nothing} (expected $version)."
-exit 1
+[ -n "$served" ] || { echo "glassdesk.dev still serves ${live:-nothing} (expected $version)."; exit 1; }
+
+# The release is out either way; only the Homebrew cask would be behind.
+scripts/homebrew.sh "$version" || { echo "The Homebrew cask wasn't updated. Try again: scripts/homebrew.sh $version"; exit 1; }

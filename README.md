@@ -120,6 +120,13 @@ curl -fsSL glassdesk.dev | sh   # installs to ~/.glass, verifies the checksum, o
 
 Run it again any time to update. Prefer to read it first? [install.sh](site/public/install.sh). Release tarballs are on the [releases page](https://github.com/Ntarasiuk/glass/releases).
 
+On a Mac, with Homebrew instead:
+
+```sh
+brew install --cask ntarasiuk/tap/glass
+glass setup
+```
+
 **Viewer:** any browser with WebTransport and WebCodecs: Safari 26.4+ (iPad, iPhone, Mac), Chrome, Edge or Firefox.
 
 ## Usage
