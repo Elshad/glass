@@ -83,6 +83,14 @@ pub struct Link {
     base: Option<(f64, Instant)>,
     /// Stuck: frames still go, but it holds no one up until it has caught up.
     stalled: bool,
+    /// Holding capture for a send queue too long (`--send-queue auto`), since.
+    queue_hold: Option<Instant>,
+    /// The send queue setting, when not the host's (tests).
+    send_queue: Option<SendQueue>,
+    /// How fast the transport can send now, bytes a second: its congestion window over its
+    /// round trip. What empties the send buffer; [`Link::rate`] can't tell this on a
+    /// link that slowed down (a burst out of the buffer, or of acknowledgements, looks fast).
+    send_rate: Option<f64>,
     /// When a frame last went.
     last_sent: Option<Instant>,
     /// Bytes out of the buffer (`total` less what's still queued), at the last look.
@@ -401,7 +409,50 @@ impl Link {
     /// bytes than the link delivers in that time. (The bytes matter on a slow link: right
     /// after a backlog clears, nothing in flight is old, and a burst of frames would fill
     /// the queue again before the oldest got old.)
+    /// The transport's congestion window (bytes) and round trip now: how fast it can empty
+    /// the send buffer (`--send-queue auto`).
+    pub fn set_send_rate(&mut self, cwnd: u64, rtt: Duration) {
+        let secs = rtt.as_secs_f64();
+        self.send_rate = (secs > 0.0 && cwnd > 0).then(|| cwnd as f64 / secs);
+    }
+
+    /// `--send-queue auto`, and frame `id` of `stream` hasn't all left the send buffer yet:
+    /// what the viewer misses of it is still on its way, not lost, and sending a copy would
+    /// queue behind it. (With a fixed size: always false, as before.)
+    pub fn still_queued(&self, stream: u8, id: u32) -> bool {
+        self.send_queue.unwrap_or_else(send_queue) == SendQueue::Auto
+            && self.inflight.iter().any(|f| f.stream == stream && f.id == id && f.end > self.out)
+    }
+
+    /// `--send-queue auto`: more is waiting in the send buffer than the transport sends in
+    /// [`AUTO_QUEUE`] (always false with a fixed size).
+    pub fn queue_too_long(&self) -> bool {
+        queue_too_long(self.send_queue.unwrap_or_else(send_queue), self.total.saturating_sub(self.out) as usize, self.send_rate)
+    }
+
     pub fn full(&mut self, now: Instant) -> bool {
+        // `--send-queue auto`: too much waiting in the transport's buffer holds capture, stuck
+        // viewer or not (one frame still goes now and then, as with any hold).
+        let queued = self.total.saturating_sub(self.out) as usize;
+        let long = self.queue_too_long();
+        match (long, self.queue_hold) {
+            (true, None) => {
+                tracing::info!(
+                    "send queue: {} KB waiting (limit {} KB): holding capture until it goes down",
+                    queued / 1024,
+                    auto_queue_limit(self.send_rate) / 1024
+                );
+                self.queue_hold = Some(now);
+            }
+            (false, Some(since)) => {
+                tracing::info!("send queue went down after {} ms", now.saturating_duration_since(since).as_millis());
+                self.queue_hold = None;
+            }
+            _ => {}
+        }
+        if long && self.last_sent.is_some_and(|at| now.saturating_duration_since(at) < MAX_HOLD) {
+            return true;
+        }
         let Some(oldest) = self.oldest().map(|f| f.at) else {
             return false;
         };
@@ -467,6 +518,108 @@ static VIEWERS: Mutex<Option<HashMap<u64, (u8, u8)>>> = Mutex::new(None);
 static HELD: AtomicU8 = AtomicU8::new(0);
 static BUSY: AtomicU8 = AtomicU8::new(0);
 static NEXT: AtomicU64 = AtomicU64::new(1);
+/// How much may wait in a viewer's QUIC datagram send buffer (`glass --send-queue`).
+///
+/// What waits there waits in line: on a link that slows down (lossy Wi-Fi, a long path) a
+/// full buffer holds seconds of old video, and pings, repairs and pointer updates queue
+/// behind it. `Fixed` sizes the buffer (when it's full QUIC drops the oldest datagrams);
+/// `Auto` keeps the buffer at its usual ceiling but holds capture (as a full link does,
+/// see [`Link::full`]) while more than [`AUTO_QUEUE`] of what the link delivers is waiting,
+/// stuck viewer or not: the buffer drains whatever the viewer does. The queue follows the
+/// link, and no frame is skipped, so no keyframe is needed after.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendQueue {
+    Fixed(usize),
+    Auto,
+}
+
+/// QUIC's own default, and so the default here: as before the option existed.
+pub const SEND_QUEUE_DEFAULT: usize = 1024 * 1024;
+/// Smallest fixed size: a few datagrams fewer and a single frame couldn't wait at all.
+const SEND_QUEUE_MIN: usize = 16 * 1024;
+const SEND_QUEUE_MAX: usize = 64 * 1024 * 1024;
+/// Auto: how much of what the transport can send (its congestion window over its round
+/// trip) may wait...
+pub const AUTO_QUEUE: Duration = Duration::from_millis(300);
+/// ...within these bounds (a frame larger than the limit still goes once the queue is
+/// below it)...
+const AUTO_MIN: usize = 8 * 1024;
+const AUTO_MAX: usize = SEND_QUEUE_DEFAULT;
+/// ...and this much while that isn't known (just connected).
+const AUTO_UNKNOWN: usize = 128 * 1024;
+
+impl std::str::FromStr for SendQueue {
+    type Err = String;
+
+    /// `auto`, or a size: bytes, or with K / KB / M / MB (1024s).
+    fn from_str(s: &str) -> Result<Self, String> {
+        let s = s.trim();
+        if s.eq_ignore_ascii_case("auto") {
+            return Ok(SendQueue::Auto);
+        }
+        let upper = s.to_ascii_uppercase();
+        let (digits, unit) = match upper.find(|c: char| !c.is_ascii_digit()) {
+            Some(i) => upper.split_at(i),
+            None => (upper.as_str(), ""),
+        };
+        let unit = match unit.trim() {
+            "" | "B" => 1,
+            "K" | "KB" | "KIB" => 1024,
+            "M" | "MB" | "MIB" => 1024 * 1024,
+            _ => return Err(format!("{s:?}: use auto, or a size like 128K or 1M")),
+        };
+        let n: usize = digits.parse().map_err(|_| format!("{s:?}: use auto, or a size like 128K or 1M"))?;
+        let bytes = n.saturating_mul(unit);
+        if !(SEND_QUEUE_MIN..=SEND_QUEUE_MAX).contains(&bytes) {
+            return Err(format!("{s:?}: between {}K and {}M", SEND_QUEUE_MIN / 1024, SEND_QUEUE_MAX / 1024 / 1024));
+        }
+        Ok(SendQueue::Fixed(bytes))
+    }
+}
+
+impl std::fmt::Display for SendQueue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SendQueue::Auto => write!(f, "auto ({} ms of what QUIC can send)", AUTO_QUEUE.as_millis()),
+            SendQueue::Fixed(b) if b % (1024 * 1024) == 0 => write!(f, "{} MB", b / 1024 / 1024),
+            SendQueue::Fixed(b) => write!(f, "{} KB", b / 1024),
+        }
+    }
+}
+
+static SEND_QUEUE: std::sync::OnceLock<SendQueue> = std::sync::OnceLock::new();
+
+/// Set once, at start (later calls are ignored).
+pub fn set_send_queue(q: SendQueue) {
+    let _ = SEND_QUEUE.set(q);
+}
+
+pub fn send_queue() -> SendQueue {
+    SEND_QUEUE.get().copied().unwrap_or(SendQueue::Fixed(SEND_QUEUE_DEFAULT))
+}
+
+/// The size of each session's QUIC datagram send buffer.
+pub fn send_buffer_size() -> usize {
+    match send_queue() {
+        SendQueue::Fixed(b) => b,
+        SendQueue::Auto => AUTO_MAX,
+    }
+}
+
+/// Auto: the most that may be waiting in the buffer when the transport sends `rate` bytes a
+/// second (`None`: not known).
+pub fn auto_queue_limit(rate: Option<f64>) -> usize {
+    match rate {
+        Some(r) if r.is_finite() && r > 0.0 => ((r * AUTO_QUEUE.as_secs_f64()) as usize).clamp(AUTO_MIN, AUTO_MAX),
+        _ => AUTO_UNKNOWN,
+    }
+}
+
+/// Auto mode (`mode`): `queued` bytes (in the send buffer) are more than the link should hold.
+fn queue_too_long(mode: SendQueue, queued: usize, rate: Option<f64>) -> bool {
+    mode == SendQueue::Auto && queued > auto_queue_limit(rate)
+}
+
 /// Each stream's frame rate, as its encoder last set it (0: not streaming).
 static FPS: [AtomicU32; MAX_STREAMS] = [const { AtomicU32::new(0) }; MAX_STREAMS];
 
@@ -555,6 +708,32 @@ pub fn held(stream: u8) -> bool {
 
 #[cfg(test)]
 pub(crate) mod tests {
+
+    #[test]
+    fn send_queue_option_parses() {
+        use super::SendQueue::*;
+        assert_eq!("auto".parse(), Ok(Auto));
+        assert_eq!("AUTO".parse(), Ok(Auto));
+        assert_eq!("128K".parse(), Ok(Fixed(128 * 1024)));
+        assert_eq!("128kb".parse(), Ok(Fixed(128 * 1024)));
+        assert_eq!("1M".parse(), Ok(Fixed(1024 * 1024)));
+        assert_eq!("65536".parse(), Ok(Fixed(65536)));
+        assert!("1K".parse::<super::SendQueue>().is_err(), "too small");
+        assert!("1G".parse::<super::SendQueue>().is_err());
+        assert!("lots".parse::<super::SendQueue>().is_err());
+        assert_eq!(Fixed(128 * 1024).to_string(), "128 KB");
+        assert_eq!(Fixed(1024 * 1024).to_string(), "1 MB");
+    }
+
+    #[test]
+    fn auto_queue_follows_the_link() {
+        // 0.3 s of what the link delivers, within 8 KB..1 MB; 128 KB while unknown.
+        assert_eq!(super::auto_queue_limit(None), 128 * 1024);
+        assert_eq!(super::auto_queue_limit(Some(25_000.0)), 8 * 1024, "0.2 Mbps: the floor");
+        assert_eq!(super::auto_queue_limit(Some(500_000.0)), 150_000, "4 Mbps");
+        assert_eq!(super::auto_queue_limit(Some(50e6)), 1024 * 1024, "400 Mbps: the ceiling");
+        assert_eq!(super::auto_queue_limit(Some(f64::NAN)), 128 * 1024);
+    }
     use super::*;
 
     /// A link that carries `bps` after a one-way delay of `rtt / 2`, with a send buffer in
@@ -1077,6 +1256,67 @@ pub(crate) mod tests {
         // Heard lately: a slow frame isn't silence.
         assert!(!l.acks_silent(t0 + s(30)));
         assert!(l.acks_silent(t0 + s(32)));
+    }
+
+    #[test]
+    fn auto_send_queue_holds_capture_while_too_much_waits_stuck_or_not() {
+        let t0 = Instant::now();
+        let ms = |n: u64| t0 + Duration::from_millis(n);
+        let mut l = Link { send_queue: Some(SendQueue::Auto), ..Link::default() };
+        let mut v = Viewer::new();
+        // A blackout: frames go, nothing leaves the buffer. 300 KB waiting > 128 KB (the
+        // rate isn't known yet).
+        for i in 0..30 {
+            l.sent(4, i, 10_000, ms(i as u64 * 16));
+        }
+        l.drained(300_000, ms(500));
+        assert!(v.update(&mut l, ms(500)), "held");
+        assert!(held(4));
+        // Stuck (the oldest unconfirmed for 4 s): without auto it would let go; with it, still
+        // held while the queue is long, except one frame now and then.
+        l.drained(300_000, ms(5_000));
+        assert!(!v.update(&mut l, ms(5_000)), "a frame goes after a hold of 750 ms");
+        l.sent(4, 30, 1_000, ms(5_000));
+        l.drained(301_000, ms(5_100));
+        assert!(v.update(&mut l, ms(5_100)), "then held again");
+        // The link comes back: the buffer empties, the hold ends.
+        l.drained(0, ms(6_000));
+        assert!(!v.update(&mut l, ms(6_000)), "queue down: not held for it");
+        // The transport sends 36 KB/s (a 12 KB window, 330 ms round trip): 0.3 s of that is
+        // under the 128 KB allowed while it wasn't known.
+        l.set_send_rate(12_000, Duration::from_millis(330));
+        l.sent(4, 31, 20_000, ms(6_000));
+        l.drained(20_000, ms(6_050));
+        assert!(v.update(&mut l, ms(6_050)), "20 KB waits: more than 0.3 s at 36 KB/s");
+        drop(v);
+    }
+
+    #[test]
+    fn repairs_wait_for_frames_still_in_the_send_buffer_in_auto_mode() {
+        let t0 = Instant::now();
+        let mut l = Link { send_queue: Some(SendQueue::Auto), ..Link::default() };
+        l.sent(6, 1, 10_000, t0);
+        l.sent(6, 2, 10_000, t0);
+        l.drained(8_000, t0 + Duration::from_millis(100));
+        assert!(!l.still_queued(6, 1), "all out: what's missing of it was lost");
+        assert!(l.still_queued(6, 2), "part of it still waits to be sent");
+        assert!(!l.still_queued(6, 9), "not known: repair");
+        let mut fixed = Link { send_queue: Some(SendQueue::Fixed(SEND_QUEUE_DEFAULT)), ..Link::default() };
+        fixed.sent(6, 1, 10_000, t0);
+        assert!(!fixed.still_queued(6, 1), "a fixed size repairs as before");
+    }
+
+    #[test]
+    fn a_fixed_send_queue_never_holds_for_the_queue() {
+        let t0 = Instant::now();
+        let mut l = Link { send_queue: Some(SendQueue::Fixed(SEND_QUEUE_DEFAULT)), ..Link::default() };
+        for i in 0..30 {
+            l.sent(5, i, 10_000, t0);
+        }
+        l.drained(300_000, t0 + Duration::from_secs(5));
+        let mut v = Viewer::new();
+        assert!(!v.update(&mut l, t0 + Duration::from_secs(5)), "stuck: let go, as before");
+        drop(v);
     }
 
     #[test]
