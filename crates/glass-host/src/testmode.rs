@@ -379,6 +379,11 @@ fn pattern_loop(
             continue;
         }
         crate::flow::set_frame_rate(s as u8, fps);
+        // GLASS_TEST_HOLD: a viewer's busy link holds the pattern as it holds real capture
+        // (crate::flow), for testing flow control over a slow link.
+        if hold_like_capture() && !keyframe.load(Ordering::Relaxed) && crate::flow::held(s as u8) {
+            continue;
+        }
         if bench() == Some(Bench::Still) && !keyframe.load(Ordering::Relaxed) {
             // Nothing changes: only a refresh that's due.
             if still.1.is_none_or(|at: Instant| at.elapsed() < STILL_REFRESH_EVERY) {
@@ -494,6 +499,11 @@ enum Bench {
     /// Blocks of noise that change every frame: more than any bitrate can carry, so the
     /// encoder presses against its target and the adaptive rate has to find the link's.
     Noise,
+}
+
+fn hold_like_capture() -> bool {
+    static HOLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HOLD.get_or_init(|| std::env::var_os("GLASS_TEST_HOLD").is_some())
 }
 
 fn bench() -> Option<Bench> {

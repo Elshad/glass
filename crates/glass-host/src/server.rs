@@ -405,6 +405,8 @@ fn wt_server_config(
     // No growing packets: on cellular it would lose the large ones, then shrink back, and the
     // fragments of a keyframe already sent could then never be sent again ("too large").
     transport.mtu_discovery_config(None);
+    // What may wait to be sent (`--send-queue`, crate::flow::SendQueue).
+    transport.datagram_send_buffer_size(crate::flow::send_buffer_size());
     let configured = builder
         .with_custom_transport(identity.clone_identity(), transport)
         .keep_alive_interval(Some(Duration::from_secs(2)))
@@ -475,6 +477,11 @@ async fn session(incoming: IncomingSession, shared: Arc<Shared>) -> Result<()> {
     // Flow control (crate::flow): frames still in QUIC's datagram buffer hold capture
     // back, so a slow link gets fewer frames instead of a growing queue.
     let datagram_capacity = conn.quic_connection().datagram_send_buffer_space();
+    // Each stream's last keyframe sent (its id): with `--send-queue auto`, while it's still
+    // in the send buffer a request for another is ignored. On a slow link a keyframe takes
+    // seconds to go, and a viewer tired of waiting asks again: each new one would queue
+    // behind the last and make it useless, and none would ever arrive whole.
+    let mut last_keyframe: [Option<u32>; MAX_STREAMS] = [None; MAX_STREAMS];
     let mut link = crate::flow::Link::default();
     let mut flow = crate::flow::Viewer::new();
     let mut flow_poll = tokio::time::interval(crate::flow::POLL);
@@ -496,6 +503,7 @@ async fn session(incoming: IncomingSession, shared: Arc<Shared>) -> Result<()> {
             tokio::select! {
                 _ = flow_poll.tick(), if link.busy() => {
                     let now = std::time::Instant::now();
+                    link.set_send_rate(conn.quic_connection().stats().path.cwnd, conn.rtt());
                     link.set_rtt(conn.rtt(), now);
                     link.drained(datagrams_queued(&conn, datagram_capacity), now);
                     // Paused: what's in flight says nothing about the link.
@@ -582,11 +590,15 @@ async fn session(incoming: IncomingSession, shared: Arc<Shared>) -> Result<()> {
                         if acking.load(Ordering::Relaxed) {
                             link.expect_acks();
                         }
+                        link.set_send_rate(conn.quic_connection().stats().path.cwnd, conn.rtt());
                         link.drained(datagrams_queued(&conn, datagram_capacity), now);
                         let sent = nack_on.load(Ordering::Relaxed).then_some(&mut sent_frames);
                         let (id, bytes) = send_frame(&conn, &frame, next_id, sent)?;
                         if bytes > 0 {
                             link.sent(frame.stream, id, bytes, now);
+                            if frame.keyframe && let Some(k) = last_keyframe.get_mut(frame.stream as usize) {
+                                *k = Some(id);
+                            }
                         }
                         flow.update(&mut link, now);
                     } else {
@@ -632,6 +644,13 @@ async fn session(incoming: IncomingSession, shared: Arc<Shared>) -> Result<()> {
                             let stream = dgram.get(1).copied();
                             let slot = stream.map_or(0, |s| (s as usize + 1).min(MAX_STREAMS));
                             let now = std::time::Instant::now();
+                            link.drained(datagrams_queued(&conn, datagram_capacity), now);
+                            let key_queued = |s: u8| {
+                                last_keyframe.get(s as usize).copied().flatten().is_some_and(|id| link.still_queued(s, id))
+                            };
+                            if stream.map_or_else(|| (0..MAX_STREAMS as u8).any(key_queued), key_queued) {
+                                continue;
+                            }
                             if last_keyframe_request[slot].is_none_or(|t| now.duration_since(t) >= KEYFRAME_REQUEST_SPACING) {
                                 last_keyframe_request[slot] = Some(now);
                                 shared.video.request_keyframe(stream);
@@ -639,6 +658,13 @@ async fn session(incoming: IncomingSession, shared: Arc<Shared>) -> Result<()> {
                         }
                         Some(&KIND_NACK) if authed.load(Ordering::Relaxed) => {
                             if let Some((stream, id, fragments)) = glass_proto::read_nack(&dgram) {
+                                // `--send-queue auto`: a frame not all out of the send buffer yet
+                                // isn't lost, it's queued; a copy would wait behind it and make
+                                // the queue longer. The viewer asks again if it still needs it.
+                                link.drained(datagrams_queued(&conn, datagram_capacity), std::time::Instant::now());
+                                if link.still_queued(stream, id) {
+                                    continue;
+                                }
                                 match sent_frames.again(stream, id, &fragments) {
                                     Some(dgrams) => {
                                         for d in dgrams {

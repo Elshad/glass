@@ -10,6 +10,14 @@ use glass_proto::{FLAG_RETRANSMIT, MAX_STREAMS};
 
 /// Long enough for a keyframe crawling through a slow link to be repaired.
 const KEEP_FOR: Duration = Duration::from_secs(3);
+/// With `--send-queue auto`: on a link that slowed down, a keyframe can take longer than
+/// [`KEEP_FOR`] just to leave the send buffer, and its lost fragments are asked for after
+/// that. (The viewer waits that long for one still coming in.)
+const KEEP_FOR_AUTO: Duration = Duration::from_secs(15);
+
+fn keep_for() -> Duration {
+    if crate::flow::send_queue() == crate::flow::SendQueue::Auto { KEEP_FOR_AUTO } else { KEEP_FOR }
+}
 /// About a second at 60 Mbps.
 const KEEP_BYTES: usize = 8 * 1024 * 1024;
 /// A fragment isn't sent again sooner than this after the last time: on a full queue the
@@ -53,7 +61,7 @@ impl SentFrames {
         self.frames.push_back(Sent { stream: stream as usize, id, dgrams, bytes, at, resent });
         self.bytes += bytes;
         while let Some(old) = self.frames.front() {
-            if self.bytes <= KEEP_BYTES && at.duration_since(old.at) <= KEEP_FOR {
+            if self.bytes <= KEEP_BYTES && at.duration_since(old.at) <= keep_for() {
                 break;
             }
             self.bytes -= old.bytes;
